@@ -1,0 +1,22 @@
+# Conda environment for the microscopy inpainting hackathon starter kit.
+#   conda env create -f environment.yml
+#   conda activate hackathon
+# Update later with:  conda env update -f environment.yml --prune
+name: hackathon
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy>=1.24
+  - scipy>=1.10
+  - scikit-image>=0.21
+  - pillow>=10.0
+  - tifffile>=2023.7
+  - matplotlib>=3.7
+  - pandas>=2.0
+  - jupyterlab>=4.0
+  - ipykernel>=6.25
+  - pip
+  # Deep learning is optional. Install it after creating the environment,
+  # matching your GPU, see https://pytorch.org/get-started/locally/
+  # e.g.  pip install -r requirements-ml.txt

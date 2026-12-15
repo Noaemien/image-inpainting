@@ -1,0 +1,18 @@
+[project]
+name = "microscopy-inpainting"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "ipykernel>=6.25",
+    "jupyterlab>=4.0",
+    "matplotlib>=3.7",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "pillow>=10.0",
+    "scikit-image>=0.21",
+    "scipy>=1.10",
+    "tifffile>=2023.7",
+    "torch>=2.2",
+    "torchvision>=0.17",
+    "tqdm>=4.66",
+]

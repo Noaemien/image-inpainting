@@ -1,0 +1,12 @@
+# Core packages for the starter kit (scar.py, evaluate.py, scar_notebook.ipynb).
+#   pip install -r requirements.txt
+# Python 3.9 - 3.13.
+numpy>=1.24
+scipy>=1.10
+scikit-image>=0.21
+pillow>=10.0
+tifffile>=2023.7
+matplotlib>=3.7
+pandas>=2.0
+jupyterlab>=4.0
+ipykernel>=6.25

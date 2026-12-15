@@ -1,0 +1,10 @@
+# Optional: deep-learning packages for building your own method.
+#   pip install -r requirements-ml.txt
+#
+# This installs the default PyTorch build: CPU-only on Windows, NVIDIA CUDA on Linux,
+# Apple GPU (mps) on Mac. For an NVIDIA GPU on Windows, or a specific CUDA version,
+# first install torch with the command from https://pytorch.org/get-started/locally/
+# and then run this file.
+torch>=2.2
+torchvision>=0.17
+tqdm>=4.66
