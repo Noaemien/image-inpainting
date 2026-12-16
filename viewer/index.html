@@ -1,0 +1,2424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Microscopy Inpainting Viewer</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #171d2b;
+    --border: #252e42;
+    --text: #e6edf7;
+    --muted: #8b98b2;
+    --accent: #5b9cff;
+    --accent-2: #38bdf8;
+    --danger: #f43f5e;
+    --ok: #34d399;
+    --warn: #fb923c;
+    --mask: #ff6b6b;
+    --skip: #fb923c;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 336px 1fr;
+    height: 100vh;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .badge.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+  .badge.busy { color: var(--accent-2); border-color: rgba(56, 189, 248, 0.45); }
+  .badge.err { color: var(--danger); border-color: rgba(244, 63, 94, 0.45); }
+
+  .card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .card-title {
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .row > * { flex: 1; min-width: 0; }
+  .row .fixed { flex: 0 0 auto; }
+
+  input[type="text"], input[type="number"], select {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-size: 12px;
+    outline: none;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus {
+    border-color: var(--accent);
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-row input { cursor: pointer; accent-color: var(--accent); }
+
+  button {
+    background: #1f293d;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) {
+    background: #283550;
+    border-color: #3a4b6e;
+  }
+  button:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #071122;
+    font-weight: 650;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #7ab0ff;
+    border-color: #7ab0ff;
+  }
+  button.danger {
+    background: rgba(244, 63, 94, 0.16);
+    border-color: rgba(244, 63, 94, 0.45);
+    color: #fda4af;
+  }
+  button.danger:hover:not(:disabled) {
+    background: rgba(244, 63, 94, 0.28);
+  }
+  button.active {
+    background: #24314a;
+    border-color: #3a4b6e;
+    color: var(--text);
+  }
+
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg.two { grid-template-columns: repeat(2, 1fr); }
+  .seg button {
+    border: none;
+    background: transparent;
+    padding: 5px 3px;
+    font-size: 11.5px;
+    border-radius: 5px;
+    color: var(--muted);
+  }
+  .seg button.active {
+    background: #24314a;
+    color: var(--text);
+  }
+
+  .meta-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    line-height: 1.45;
+    word-break: break-word;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .meta-box .hi { color: var(--text); }
+  .meta-box .err { color: var(--danger); }
+  .meta-box .ok { color: var(--ok); }
+  .meta-box .warn { color: var(--warn); }
+  .hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+  /* Main pane */
+  .main {
+    display: grid;
+    grid-template-rows: 1fr auto auto;
+    height: 100vh;
+    min-width: 0;
+  }
+  .viewport {
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #131926 0%, #090c12 100%);
+  }
+  canvas#imgCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  canvas#imgCanvas.dragging { cursor: grabbing; }
+
+  .hud-top {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    gap: 10px;
+  }
+  .hud-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pill {
+    background: rgba(15, 20, 31, 0.82);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .pill b { color: var(--text); font-weight: 600; }
+  .pill.next { border-color: rgba(251, 146, 60, 0.65); color: var(--warn); }
+  .pill.next b { color: #fdba74; }
+
+  .legend {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    background: rgba(15, 20, 31, 0.78);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+    max-width: calc(100% - 24px);
+  }
+  .legend .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .legend .grad {
+    display: inline-block;
+    width: 46px;
+    height: 8px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(11, 14, 20, 0.94);
+    border: 1px solid #38496b;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--text);
+    display: none;
+    white-space: nowrap;
+    z-index: 10;
+    line-height: 1.45;
+  }
+
+  .empty-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .empty-card {
+    background: rgba(18, 23, 34, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 22px;
+    text-align: center;
+    max-width: 440px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .empty-card h2 { margin: 0 0 6px 0; font-size: 15px; color: var(--text); }
+
+  /* Timeline */
+  .timeline {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 7px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .timeline button { padding: 4px 8px; font-size: 12px; }
+  .timeline .scrubber {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .step-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    min-width: 170px;
+    text-align: right;
+    color: var(--text);
+  }
+
+  /* Bottom strip */
+  .bottom {
+    background: #0e121b;
+    border-top: 1px solid var(--border);
+    padding: 8px 12px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .scan-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .scan-title {
+    font-size: 10.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    min-width: 160px;
+  }
+  .scan-title b { color: var(--text); font-family: ui-monospace, Menlo, monospace; text-transform: none; letter-spacing: 0; }
+  canvas#scanStrip {
+    flex: 1;
+    height: 24px;
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel);
+    cursor: default;
+  }
+  .charts {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .chart-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px 3px 8px;
+  }
+  .chart-hdr {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .chart-hdr b {
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
+  }
+  .chart-box svg {
+    width: 100%;
+    height: 44px;
+    display: block;
+  }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    font-size: 10.5px;
+    font-family: ui-monospace, Menlo, monospace;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .chip b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>Microscopy Inpainting</h1>
+      <span id="statusBadge" class="badge">Idle</span>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Saved Prediction Runs</div>
+      <div class="row">
+        <select id="savedRunSelect"></select>
+        <button id="loadSavedBtn" class="fixed" disabled>Load</button>
+      </div>
+      <div id="savedMeta" class="meta-box">No prediction folders found under runs/ or outputs/. Run predict.py first, or use the baseline / a checkpoint below.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">1. Model</div>
+      <label>
+        Checkpoint
+        <select id="ckptSelect"></select>
+      </label>
+      <label>
+        Or custom path
+        <input id="ckptCustom" type="text" placeholder="runs/diffusion/best.pt" />
+      </label>
+      <div class="row">
+        <button id="loadModelBtn" class="primary">Load Model</button>
+      </div>
+      <div id="modelMeta" class="meta-box">No model loaded. You can still browse the dataset, run the nearest-neighbour baseline, or load a saved prediction run.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">2. Sample</div>
+      <div class="row">
+        <label style="flex:0 0 92px;">
+          Split
+          <select id="splitSelect">
+            <option value="val">val</option>
+            <option value="test">test</option>
+          </select>
+        </label>
+        <label style="flex:1;">
+          Damage type
+          <select id="labelSelect"><option value="all">all</option></select>
+        </label>
+      </div>
+      <label>
+        Image
+        <div class="row">
+          <select id="itemSelect" style="flex:1;"></select>
+          <button id="randItemBtn" class="fixed" title="Random sample">🎲</button>
+        </div>
+      </label>
+      <div id="itemMeta" class="meta-box">No sample loaded.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">3. Inference</div>
+      <div id="diffOpts" style="display:flex; flex-direction:column; gap:6px;">
+        <div class="row">
+          <label>Draws (N) <b id="nSamplesVal" style="color:var(--text);">8</b>
+            <input id="nSamplesSlider" type="range" min="1" max="16" step="1" value="8" />
+          </label>
+          <label>DDIM steps <b id="stepsVal" style="color:var(--text);">25</b>
+            <input id="stepsSlider" type="range" min="5" max="100" step="5" value="25" />
+          </label>
+        </div>
+        <div class="row">
+          <label>eta <b id="etaVal" style="color:var(--text);">0.00</b>
+            <input id="etaSlider" type="range" min="0" max="1" step="0.05" value="0" />
+          </label>
+          <label>Recon
+            <select id="reconSelect">
+              <option value="mean">mean</option>
+              <option value="median">median</option>
+              <option value="sample">one draw</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="unetNote" class="hint" style="display:none;">U-Net: one forward pass, mean + predicted std.</div>
+      <div class="row">
+        <label style="flex:1;">Seed
+          <div class="row">
+            <input id="seedInput" type="number" value="0" />
+            <button id="randSeedBtn" class="fixed" title="Randomize seed">🎲</button>
+          </div>
+        </label>
+      </div>
+      <div class="row">
+        <button id="runModelBtn" class="primary" disabled>Run Model</button>
+        <button id="runBaselineBtn" class="fixed" title="Nearest measured pixel fill (no model)">Baseline</button>
+        <button id="stopBtn" class="danger fixed" disabled>Stop</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">4. Scan Planner (next frame)</div>
+      <div class="row">
+        <label style="flex:1;">Lines
+          <div class="seg two" id="plannerDirSeg">
+            <button data-val="rows" class="active">Rows</button>
+            <button data-val="cols">Cols</button>
+          </div>
+        </label>
+        <label style="flex:1;">Strategy
+          <select id="strategySelect">
+            <option value="uncertainty">Lowest uncertainty</option>
+            <option value="random">Random</option>
+          </select>
+        </label>
+      </div>
+      <label>
+        <div class="row" style="justify-content:space-between;">
+          <span>Skip budget (share of scan lines)</span>
+          <b id="budgetVal" style="color:var(--text);">25%</b>
+        </div>
+        <input id="budgetSlider" type="range" min="0" max="75" step="5" value="25" />
+      </label>
+      <div id="plannerMeta" class="meta-box">Run a model to get an uncertainty map.</div>
+      <div class="row">
+        <button id="nextFrameBtn" disabled title="Re-run the model on the clean frame with only the selected lines masked">Simulate next frame</button>
+        <button id="showNextBtn" class="fixed" disabled>Show next</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">5. Visualization</div>
+      <label>
+        Base image
+        <div class="seg" id="viewSeg">
+          <button data-val="input" class="active">Input</button>
+          <button data-val="recon">Recon</button>
+          <button data-val="truth">Truth</button>
+        </div>
+      </label>
+      <label>
+        Overlay
+        <div class="seg" id="overlaySeg">
+          <button data-val="none" class="active">None</button>
+          <button data-val="uncertainty">Uncertainty</button>
+          <button data-val="error">Error</button>
+        </div>
+      </label>
+      <label>
+        <div class="row" style="justify-content:space-between;">
+          <span>Overlay opacity</span>
+          <b id="alphaVal" style="color:var(--text);">0.85</b>
+        </div>
+        <input id="alphaSlider" type="range" min="0.1" max="1" step="0.05" value="0.85" />
+      </label>
+      <label class="check-row"><input id="showMaskChk" type="checkbox" checked /> Mask outline</label>
+      <label class="check-row"><input id="showPlannerChk" type="checkbox" checked /> Planned skip lines</label>
+      <div class="row">
+        <button id="resetViewBtn">Reset View</button>
+        <button id="exportBtn" disabled>Export JSON</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="viewport" id="viewport">
+      <canvas id="imgCanvas"></canvas>
+      <div class="hud-top">
+        <div class="hud-pills">
+          <div class="pill" id="hudSamplePill">Sample <b id="hudSample">—</b></div>
+          <div class="pill" id="hudDamagePill">Damage <b id="hudDamage">—</b></div>
+          <div class="pill">PSNR <b id="hudPsnr">—</b></div>
+          <div class="pill">SSIM <b id="hudSsim">—</b></div>
+          <div class="pill">Grad <b id="hudGrad">—</b></div>
+          <div class="pill">Unc≈Err <b id="hudUncErr">—</b></div>
+          <div class="pill">Cov90 <b id="hudCov">—</b></div>
+          <div class="pill">Time <b id="hudTime">—</b></div>
+          <div class="pill next" id="hudNextPill" style="display:none;">Next frame <b id="hudNext">—</b></div>
+        </div>
+      </div>
+      <div class="legend" id="legend">
+        <span><i class="dot" style="background:var(--mask)"></i>missing mask</span>
+        <span><i class="dot" style="background:var(--skip)"></i>planned skip lines</span>
+        <span><i class="grad" id="legendGrad"></i><span id="legendOverlay">overlay</span></span>
+        <span style="opacity:0.8;">Drag: pan · Wheel: zoom · Hover: values</span>
+      </div>
+      <div class="tooltip" id="tooltip"></div>
+      <div class="empty-overlay" id="emptyOverlay">
+        <div class="empty-card">
+          <h2>Fill the Gaps — Probabilistic Inpainting</h2>
+          <p id="emptyText">Loading dataset catalog…</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="timeline">
+      <button id="playBtn" disabled title="Play / Pause (Space)">▶ Play</button>
+      <button id="prevBtn" disabled title="Previous draw (←)">◀</button>
+      <button id="nextBtn" disabled title="Next draw (→)">▶</button>
+      <div class="scrubber">
+        <input id="timeSlider" type="range" min="0" max="0" step="1" value="0" disabled />
+        <span class="step-label" id="timeLabel">—</span>
+      </div>
+      <select id="fpsSelect" style="width:104px;" title="Playback speed (draws per second)">
+        <option value="0.5">0.5 draw/s</option>
+        <option value="1" selected>1 draw/s</option>
+        <option value="2">2 draws/s</option>
+        <option value="4">4 draws/s</option>
+      </select>
+    </div>
+
+    <div class="bottom">
+      <div class="scan-box">
+        <div class="scan-title">Scan lines · <b id="scanStripLabel">no planner data</b></div>
+        <canvas id="scanStrip"></canvas>
+      </div>
+      <div class="charts">
+        <div class="chart-box">
+          <div class="chart-hdr"><span>PSNR per draw (dB)</span><b id="chPsnrVal">—</b></div>
+          <svg id="chPsnr" viewBox="0 0 220 44" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="chart-box">
+          <div class="chart-hdr"><span>Coverage 90% per draw</span><b id="chCovVal">—</b></div>
+          <svg id="chCov" viewBox="0 0 220 44" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="chart-box">
+          <div class="chart-hdr"><span>Per-line uncertainty / error</span><b id="chRowsVal">—</b></div>
+          <svg id="chRows" viewBox="0 0 220 44" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="chart-box">
+          <div class="chart-hdr"><span>Coverage by distance (ideal 0.90)</span><b id="chDistVal">—</b></div>
+          <svg id="chDist" viewBox="0 0 220 44" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+// ===========================================================================
+// constants & helpers
+// ===========================================================================
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const LABEL_ORDER = [
+  "afm_scan", "undersampled_2x", "undersampled_4x", "aborted_scan",
+  "detector_dust", "torn", "structured_lines", "pixel_dropouts",
+];
+
+function makeLut(stops) {
+  const lut = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = (i / 255) * (stops.length - 1);
+    const k = Math.min(stops.length - 2, Math.floor(t));
+    const f = t - k;
+    const a = stops[k], b = stops[k + 1];
+    for (let c = 0; c < 3; c++) {
+      lut[i * 3 + c] = Math.round(a[c] + (b[c] - a[c]) * f);
+    }
+  }
+  return lut;
+}
+const LUT_UNCERT = makeLut([
+  [0, 0, 4], [28, 16, 68], [79, 18, 123], [129, 37, 129], [181, 54, 122],
+  [229, 80, 100], [251, 135, 97], [254, 194, 135], [252, 253, 191],
+]);
+const LUT_ERROR = makeLut([
+  [48, 18, 59], [70, 107, 227], [46, 186, 225], [44, 229, 153], [116, 249, 76],
+  [190, 233, 49], [241, 185, 41], [238, 110, 30], [194, 38, 33], [122, 4, 3],
+]);
+function lutCss(lut, t) {
+  const i = clamp(Math.round(t * 255), 0, 255) * 3;
+  return `rgb(${lut[i]},${lut[i + 1]},${lut[i + 2]})`;
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fmtVal(v) {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const a = Math.abs(v);
+  if (a >= 1000) return v.toFixed(0);
+  if (a >= 100) return v.toFixed(1);
+  if (a >= 10) return v.toFixed(2);
+  if (a >= 1) return v.toFixed(3);
+  return v.toPrecision(3);
+}
+function fmtMetric(v, digits = 3) {
+  if (v === null || v === undefined) return "—";
+  if (v === "inf") return "∞";
+  if (v === "-inf") return "-∞";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  return n.toFixed(digits);
+}
+function metricNum(v) {
+  if (v === null || v === undefined) return null;
+  if (v === "inf") return null;
+  if (v === "-inf") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function fmtMs(ms) {
+  if (ms === null || ms === undefined) return "—";
+  const n = Number(ms);
+  if (!Number.isFinite(n)) return "—";
+  if (n >= 1000) return (n / 1000).toFixed(2) + " s";
+  return n.toFixed(0) + " ms";
+}
+
+function setBadge(text, cls = "") {
+  const el = $("statusBadge");
+  el.textContent = text;
+  el.className = "badge " + cls;
+}
+
+// ===========================================================================
+// state
+// ===========================================================================
+const state = {
+  info: null,
+  split: "val",
+  labelFilter: "all",
+  items: [],
+  itemIdx: 0,
+  item: null,                    // {meta, H, W, vmax, displayLo, displayHi, maps:{scarred,clean,mask}}
+  result: null,                  // final result of the current frame
+  draws: [],                     // timeline snapshots of the current frame
+  nextFrame: null,               // {result, draws, info}
+  showingNext: false,
+  view: "input",                 // input | recon | truth
+  overlay: "none",               // none | uncertainty | error
+  overlayAlpha: 0.85,
+  showMask: true,
+  showPlanner: true,
+  planner: {
+    direction: "rows", budget: 0.25, strategy: "uncertainty",
+    selected: [], selectedSet: new Set(), candidates: [], scores: [],
+    lineStd: [], lineErr: [], stats: null,
+  },
+  timelinePos: 0,
+  playing: false,
+  lastTick: 0,
+  es: null,
+  streamMode: null,              // 'infer' | 'next'
+  modelInfo: null,
+  modelLoaded: false,
+  _loadingModel: false,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  dragging: false,
+  lastMouse: [0, 0],
+  hover: null,
+  _layout: null,
+  _imgCanvas: null,
+  _imgDirty: true,
+  _loadToken: 0,
+};
+
+// ===========================================================================
+// map decoding
+// ===========================================================================
+function decodeMap(m) {
+  if (!m) return null;
+  if (m._decoded) return m._decoded;
+  const bin = atob(m.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const u16 = new Uint16Array(bytes.buffer);
+  const n = u16.length;
+  const vals = new Float32Array(n);
+  const lo = m.lo, hi = m.hi;
+  const step = (hi - lo) / 65535.0;
+  for (let i = 0; i < n; i++) vals[i] = lo + u16[i] * step;
+  m._decoded = {
+    shape: m.shape, lo, hi,
+    clipLo: (m.clip_lo !== undefined && m.clip_lo !== null) ? m.clip_lo : lo,
+    clipHi: (m.clip_hi !== undefined && m.clip_hi !== null) ? m.clip_hi : hi,
+    values: vals,
+  };
+  return m._decoded;
+}
+
+function decodeResultPayload(payload, extra = {}) {
+  const maps = {};
+  for (const k of Object.keys(payload.maps || {})) maps[k] = decodeMap(payload.maps[k]);
+  return {
+    maps,
+    metrics: payload.metrics || {},
+    calibration: payload.calibration || null,
+    vmax: payload.vmax,
+    timing_ms: payload.timing_ms !== undefined ? payload.timing_ms : (extra.total_ms ?? null),
+    params: payload.params || {},
+    source: payload.source || extra.source || "",
+    kind: payload.kind || extra.kind || "",
+    planner: payload.planner || null,
+    draw: extra.draw,
+    n: extra.n,
+    ms: extra.ms,
+  };
+}
+
+// ===========================================================================
+// API: init / catalog / item
+// ===========================================================================
+async function init() {
+  try {
+    const info = await (await fetch("/api/info")).json();
+    state.info = info;
+  } catch (err) {
+    $("emptyText").textContent = "Could not reach the viewer server: " + err.message;
+    setBadge("Error", "err");
+    return;
+  }
+
+  // checkpoints
+  const ckSel = $("ckptSelect");
+  ckSel.innerHTML = "";
+  if (state.info.checkpoints && state.info.checkpoints.length) {
+    for (const p of state.info.checkpoints) {
+      const opt = document.createElement("option");
+      opt.value = p; opt.textContent = p;
+      ckSel.appendChild(opt);
+    }
+  } else {
+    const opt = document.createElement("option");
+    opt.value = ""; opt.textContent = "(no checkpoints found — enter a path below)";
+    ckSel.appendChild(opt);
+  }
+
+  // saved prediction runs
+  populatePredictionRuns(state.info.predictions || []);
+
+  // defaults
+  const d = state.info.defaults || {};
+  if (d.n_samples) { $("nSamplesSlider").value = d.n_samples; $("nSamplesVal").textContent = d.n_samples; }
+  if (d.steps) { $("stepsSlider").value = d.steps; $("stepsVal").textContent = d.steps; }
+  if (d.eta !== undefined) {
+    $("etaSlider").value = d.eta;
+    $("etaVal").textContent = Number(d.eta).toFixed(2);
+  }
+  $("reconSelect").value = d.recon || "mean";
+  $("seedInput").value = d.seed !== undefined ? d.seed : 0;
+
+  if (state.info.model) {
+    state.modelInfo = state.info.model;
+    state.modelLoaded = true;
+    showModelInfo(state.modelInfo);
+    updateModelControls();
+  }
+
+  // splits / labels
+  const splits = state.info.splits || {};
+  for (const split of ["val", "test"]) {
+    const opt = $("splitSelect").querySelector(`option[value="${split}"]`);
+    if (opt) {
+      const s = splits[split];
+      opt.textContent = s && s.n ? `${split} (${s.n})` : `${split} (0)`;
+    }
+  }
+  const savedSplit = localStorage.getItem("miv_split") || "val";
+  state.split = (savedSplit === "test" || savedSplit === "val") ? savedSplit : "val";
+  $("splitSelect").value = state.split;
+
+  await refreshItems(true);
+  bindEvents();
+  setBadge(state.item ? "Loaded" : "Idle", state.item ? "ok" : "");
+}
+
+function populatePredictionRuns(runs) {
+  const sel = $("savedRunSelect");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  if (!runs.length) {
+    const opt = document.createElement("option");
+    opt.value = ""; opt.textContent = "(no saved prediction runs)";
+    sel.appendChild(opt);
+    $("loadSavedBtn").disabled = true;
+    return;
+  }
+  for (const r of runs) {
+    const opt = document.createElement("option");
+    opt.value = r.name;
+    opt.textContent = `${r.name} · ${r.n_files} files${r.has_std ? " · std" : ""}`;
+    sel.appendChild(opt);
+  }
+  if (prev && runs.some((r) => r.name === prev)) sel.value = prev;
+  else {
+    const last = localStorage.getItem("miv_run");
+    if (last && runs.some((r) => r.name === last)) sel.value = last;
+  }
+  updateSavedMeta();
+}
+
+async function updateSavedMeta() {
+  const name = $("savedRunSelect").value;
+  const box = $("savedMeta");
+  const runs = (state.info && state.info.predictions) || [];
+  const r = runs.find((x) => x.name === name);
+  $("loadSavedBtn").disabled = !r;
+  if (!r) {
+    box.textContent = "No prediction folders found under runs/ or outputs/.";
+    return;
+  }
+  let html = `<div><span class="hi">${escapeHtml(r.name)}</span> · ${r.n_files} reconstructed images${r.has_std ? " · std maps" : " · no std/"}</div>`;
+  if (r.has_eval) {
+    try {
+      const resp = await fetch(`/api/predictions/summary?run=${encodeURIComponent(r.name)}`);
+      const s = await resp.json();
+      if (s.error) throw new Error(s.error);
+      const m = s.mean || {};
+      html += `<div style="margin-top:4px;">mean over ${s.n} images:</div>`;
+      html += `<div>PSNR <span class="hi">${fmtMetric(m.PSNR, 2)}</span> · SSIM <span class="hi">${fmtMetric(m.SSIM, 3)}</span> · grad <span class="hi">${fmtMetric(m.gradient_Pearson, 3)}</span></div>`;
+      html += `<div>Unc≈Err <span class="hi">${fmtMetric(m.uncertainty_vs_error_Pearson, 3)}</span> · Cov90 <span class="hi">${fmtMetric(m.coverage_90, 3)}</span></div>`;
+    } catch (err) {
+      html += `<div class="warn">could not read evaluation.csv: ${escapeHtml(err.message)}</div>`;
+    }
+  } else {
+    html += `<div class="hint">No evaluation.csv in this folder.</div>`;
+  }
+  box.innerHTML = html;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+async function refreshItems(loadFirst = false) {
+  const token = ++state._loadToken;
+  let data;
+  try {
+    const resp = await fetch(`/api/items?split=${encodeURIComponent(state.split)}`);
+    data = await resp.json();
+    if (data.error) throw new Error(data.error);
+  } catch (err) {
+    state.items = [];
+    populateLabelSelect({});
+    populateItemSelect();
+    $("emptyText").textContent = `Could not load the ${state.split} manifest: ${err.message}`;
+    $("emptyOverlay").style.display = "flex";
+    setBadge("No data", "err");
+    return;
+  }
+  if (token !== state._loadToken) return;
+  state.items = data.items || [];
+  populateLabelSelect(data.counts || {});
+  const savedLabel = localStorage.getItem("miv_label");
+  if (savedLabel && (savedLabel === "all" || (data.counts && savedLabel in data.counts))) {
+    state.labelFilter = savedLabel;
+  } else if (!(state.labelFilter === "all" || (data.counts && state.labelFilter in data.counts))) {
+    state.labelFilter = "all";
+  }
+  $("labelSelect").value = state.labelFilter;
+  populateItemSelect();
+  if (loadFirst) {
+    let idx = parseInt(localStorage.getItem("miv_idx") || "0", 10);
+    const visible = visibleItems();
+    if (!visible.some((it) => it.idx === idx)) idx = visible.length ? visible[0].idx : 0;
+    await loadItem(idx);
+  }
+}
+
+function populateLabelSelect(counts) {
+  const sel = $("labelSelect");
+  sel.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "all";
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  all.textContent = `all (${total})`;
+  sel.appendChild(all);
+  const labels = [];
+  for (const l of LABEL_ORDER) if (counts[l]) labels.push(l);
+  for (const l of Object.keys(counts).sort()) if (!labels.includes(l)) labels.push(l);
+  for (const l of labels) {
+    const opt = document.createElement("option");
+    opt.value = l; opt.textContent = `${l} (${counts[l]})`;
+    sel.appendChild(opt);
+  }
+}
+
+function visibleItems() {
+  if (state.labelFilter === "all") return state.items;
+  return state.items.filter((it) => it.label === state.labelFilter);
+}
+
+function populateItemSelect() {
+  const sel = $("itemSelect");
+  sel.innerHTML = "";
+  const items = visibleItems();
+  for (const it of items) {
+    const opt = document.createElement("option");
+    opt.value = String(it.idx);
+    const cov = it.coverage ? ` · ${(it.coverage * 100).toFixed(0)}%` : "";
+    opt.textContent = `#${it.idx} · ${it.stem}${cov}`;
+    sel.appendChild(opt);
+  }
+  if (state.item && items.some((it) => it.idx === state.item.meta.idx)) {
+    sel.value = String(state.item.meta.idx);
+  }
+  $("itemSelect").disabled = items.length === 0;
+  $("randItemBtn").disabled = items.length === 0;
+}
+
+function computeDisplayRange(cleanMap) {
+  const vals = cleanMap.values;
+  const n = vals.length;
+  const step = Math.max(1, Math.floor(n / 20000));
+  const sample = [];
+  for (let i = 0; i < n; i += step) {
+    const v = vals[i];
+    if (Number.isFinite(v)) sample.push(v);
+  }
+  if (!sample.length) return [cleanMap.lo, cleanMap.hi];
+  sample.sort((a, b) => a - b);
+  const q = (p) => sample[clamp(Math.floor(p * (sample.length - 1)), 0, sample.length - 1)];
+  let lo = q(0.005), hi = q(0.995);
+  if (!(hi > lo)) { lo = cleanMap.lo; hi = cleanMap.hi; }
+  if (!(hi > lo)) hi = lo + 1;
+  return [lo, hi];
+}
+
+function syncRunButtons() {
+  const busy = !!state.es;
+  $("runModelBtn").disabled = busy || !state.modelLoaded || !state.item;
+  $("runBaselineBtn").disabled = busy || !state.item;
+  $("stopBtn").disabled = !busy;
+  $("loadModelBtn").disabled = !!state._loadingModel;
+  updatePlannerButtons();
+}
+
+function stopIfRunning() {
+  if (state.es) {
+    state.es.close();
+    state.es = null;
+    fetch("/api/cancel", { method: "POST" }).catch(() => {});
+  }
+  state.streamMode = null;
+  syncRunButtons();
+}
+
+async function loadItem(idx) {
+  stopIfRunning();
+  stopPlayback();
+  const token = ++state._loadToken;
+  setBadge("Loading…", "busy");
+  let data;
+  try {
+    const resp = await fetch(`/api/item?split=${encodeURIComponent(state.split)}&idx=${encodeURIComponent(idx)}`);
+    data = await resp.json();
+    if (data.error) throw new Error(data.error);
+  } catch (err) {
+    setBadge("Error", "err");
+    $("itemMeta").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+    return;
+  }
+  if (token !== state._loadToken) return;
+  const scarred = decodeMap(data.maps.scarred);
+  const clean = decodeMap(data.maps.clean);
+  const mask = decodeMap(data.maps.mask);
+  const H = mask.shape[0], W = mask.shape[1];
+  const [displayLo, displayHi] = computeDisplayRange(clean);
+  state.item = {
+    meta: data.meta, H, W, vmax: data.vmax,
+    displayLo, displayHi,
+    maps: { scarred, clean, mask },
+  };
+  state.itemIdx = idx;
+  state.result = null;
+  state.draws = [];
+  state.nextFrame = null;
+  state.showingNext = false;
+  state.timelinePos = 0;
+  state.overlay = "none";
+  state.view = "input";
+  state.zoom = 1; state.panX = 0; state.panY = 0;
+  state.hover = null;
+  state._imgDirty = true;
+  syncSegButtons();
+  computePlanner();
+  clearNextFrame();
+  $("emptyOverlay").style.display = "none";
+  localStorage.setItem("miv_split", state.split);
+  localStorage.setItem("miv_label", state.labelFilter);
+  localStorage.setItem("miv_idx", String(idx));
+  $("itemSelect").value = String(idx);
+  showItemMeta();
+  updateModelControls();
+  syncRunButtons();
+  updateUI(true);
+  setBadge("Loaded", "ok");
+}
+
+function showItemMeta() {
+  const it = state.item;
+  if (!it) return;
+  const m = it.meta;
+  let specs = m.specs || "";
+  if (specs.length > 240) specs = specs.slice(0, 240) + "…";
+  $("itemMeta").innerHTML =
+    `<div><span class="hi">${escapeHtml(m.stem)}</span></div>` +
+    `<div>label <span class="hi">${escapeHtml(m.label)}</span> · coverage <span class="hi">${(m.coverage * 100).toFixed(1)}%</span> · ${it.W}×${it.H} · ${escapeHtml(m.dtype)}</div>` +
+    (specs ? `<div style="opacity:.85;">${escapeHtml(specs)}</div>` : "");
+}
+
+// ===========================================================================
+// model loading
+// ===========================================================================
+function showModelInfo(m) {
+  const box = $("modelMeta");
+  const kind = m.kind === "diffusion" ? "conditional diffusion" : "probabilistic U-Net";
+  const paramsM = (m.params / 1e6).toFixed(2);
+  const arch = m.arch || {};
+  let archTxt = "";
+  if (m.kind === "diffusion") archTxt = `base ${arch.base} · depth ${arch.depth} · ${arch.cond_ch} cond ch`;
+  else archTxt = `base ${arch.base} · depth ${arch.depth} · in_ch ${arch.in_ch}`;
+  box.innerHTML =
+    `<div><span class="ok">${kind}</span> · <span class="hi">${escapeHtml(m.source)}</span></div>` +
+    `<div>${archTxt} · epoch <span class="hi">${m.epoch ?? "—"}</span></div>` +
+    `<div>params <span class="hi">${paramsM} M</span> · device <span class="hi">${escapeHtml(m.device)}</span> · loaded in ${m.load_seconds}s</div>`;
+}
+
+function updateModelControls() {
+  const info = state.modelInfo;
+  $("diffOpts").style.display = (info && info.kind === "diffusion") ? "flex" : "none";
+  $("unetNote").style.display = (info && info.kind === "unet") ? "block" : "none";
+  syncRunButtons();
+}
+
+async function loadModel() {
+  const custom = $("ckptCustom").value.trim();
+  const ckpt = custom || $("ckptSelect").value;
+  if (!ckpt) {
+    $("modelMeta").innerHTML = `<span class="err">Enter a checkpoint path or pick one from the list.</span>`;
+    return;
+  }
+  setBadge("Loading…", "busy");
+  state._loadingModel = true;
+  syncRunButtons();
+  $("modelMeta").textContent = "Loading model weights and moving to device…";
+  try {
+    const resp = await fetch("/api/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ checkpoint: ckpt }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || "Failed to load model");
+    state.modelInfo = data.model;
+    state.modelLoaded = true;
+    showModelInfo(data.model);
+    setBadge("Ready", "ok");
+    updateModelControls();
+  } catch (err) {
+    state.modelLoaded = false;
+    $("modelMeta").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+    setBadge("Error", "err");
+  } finally {
+    state._loadingModel = false;
+    updateModelControls();
+  }
+}
+
+// ===========================================================================
+// inference streams
+// ===========================================================================
+function inferenceParams() {
+  return {
+    n_samples: Number($("nSamplesSlider").value) || 8,
+    steps: Number($("stepsSlider").value) || 25,
+    eta: Number($("etaSlider").value) || 0,
+    recon: $("reconSelect").value,
+    seed: Number($("seedInput").value) || 0,
+  };
+}
+
+function clearNextFrame() {
+  state.nextFrame = null;
+  if (state.showingNext) {
+    state.showingNext = false;
+    state.timelinePos = Math.max(0, state.draws.length - 1);
+  }
+  $("showNextBtn").disabled = true;
+  $("showNextBtn").textContent = "Show next";
+  updatePlannerButtons();
+}
+
+function startInfer(source) {
+  if (!state.item) return;
+  if (source === "saved" && !$("savedRunSelect").value) {
+    alert("No saved prediction run selected.");
+    return;
+  }
+  if (source === "model" && !state.modelLoaded) {
+    alert("Load a model checkpoint first.");
+    return;
+  }
+  if (state.es) state.es.close();
+  stopPlayback();
+  clearNextFrame();
+  state.result = null;
+  state.draws = [];
+  state.showingNext = false;
+  state.timelinePos = 0;
+  state.streamMode = "infer";
+  state._imgDirty = true;
+  $("nextFrameBtn").disabled = true;
+  setBadge(source === "baseline" ? "Baseline…" : source === "saved" ? "Loading saved…" : "Running…", "busy");
+  // create the EventSource first so syncRunButtons sees state.es as busy
+
+  const params = new URLSearchParams({
+    source, split: state.split, idx: String(state.item.meta.idx),
+    n_samples: String(inferenceParams().n_samples),
+    steps: String(inferenceParams().steps),
+    eta: String(inferenceParams().eta),
+    recon: inferenceParams().recon,
+    seed: String(inferenceParams().seed),
+  });
+  if (source === "saved") params.set("run", $("savedRunSelect").value);
+  openStream(`/api/infer?${params.toString()}`, "infer");
+  syncRunButtons();
+}
+
+function startNextFrame() {
+  if (!state.modelLoaded || !state.item || !state.result) return;
+  if (!state.result.maps.std) {
+    alert("The current result has no uncertainty map. Run a probabilistic model or load a saved run with std/ first.");
+    return;
+  }
+  if (state.es) state.es.close();
+  stopPlayback();
+  state.nextFrame = { result: null, draws: [], info: null };
+  state.showingNext = true;
+  state.timelinePos = 0;
+  state.streamMode = "next";
+  state._imgDirty = true;
+  $("nextFrameBtn").disabled = true;
+  setBadge("Next frame…", "busy");
+  const p = inferenceParams();
+  const params = new URLSearchParams({
+    direction: state.planner.direction,
+    budget: String(state.planner.budget),
+    strategy: state.planner.strategy,
+    n_samples: String(p.n_samples), steps: String(p.steps),
+    eta: String(p.eta), recon: p.recon, seed: String(p.seed),
+  });
+  openStream(`/api/nextframe?${params.toString()}`, "next");
+  syncRunButtons();
+}
+
+function closeStreamUi() {
+  if (state.es) { state.es.close(); state.es = null; }
+  state.streamMode = null;
+  syncRunButtons();
+}
+
+function pushSnapshot(evt, mode, isFinalPayload = false) {
+  let snap;
+  if (isFinalPayload) {
+    snap = decodeResultPayload(evt);
+  } else {
+    snap = decodeResultPayload(evt, { draw: evt.draw, n: evt.n, ms: evt.ms });
+    if (snap.timing_ms === null) snap.timing_ms = evt.total_ms;
+  }
+  const target = mode === "next" ? state.nextFrame.draws : state.draws;
+  if (!isFinalPayload) {
+    target.push(snap);
+    if (mode === "next") state.nextFrame.result = snap;
+    else state.result = snap;
+  } else {
+    const lastMeta = target.length ? target[target.length - 1] : { draw: target.length + 1, n: target.length + 1, ms: 0 };
+    snap.draw = lastMeta.draw || target.length;
+    snap.n = lastMeta.n || target.length;
+    snap.ms = lastMeta.ms ?? null;
+    if (target.length) target[target.length - 1] = snap;
+    else target.push(snap);
+  }
+  state.timelinePos = target.length - 1;
+  state._imgDirty = true;
+}
+
+function openStream(url, mode) {
+  const es = new EventSource(url);
+  state.es = es;
+  let finished = false;
+  const isCurrent = () => state.es === es && !finished;
+  const finish = () => {
+    finished = true;
+    if (state.es === es) state.es = null;
+    es.close();
+    closeStreamUi();
+  };
+
+  es.onmessage = (ev) => {
+    if (!isCurrent()) return;
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === "start") {
+      if (mode === "next") {
+        if (msg.planner) {
+          state.nextFrame.info = msg.planner;
+          updatePlannerMeta();
+        }
+        state.showingNext = true;
+        state._imgDirty = true;
+        updateUI(true);
+      }
+      return;
+    }
+    if (msg.type === "draw") {
+      pushSnapshot(msg, mode, false);
+      if (mode === "infer") {
+        state.showingNext = false;
+        if (state.view === "input" && msg.draw === 1) state.view = "recon";
+        if (!state.result.maps.std && state.overlay === "uncertainty") state.overlay = "none";
+      }
+      syncSegButtons();
+      if (mode === "infer") computePlanner();
+      updateUI(true);
+      setBadge(`${mode === "next" ? "Next draw" : "Draw"} ${msg.draw}/${msg.n}`, "busy");
+      return;
+    }
+    if (msg.type === "done") {
+      pushSnapshot(msg.result, mode, true);
+      if (mode === "next") {
+        state.nextFrame.result = state.nextFrame.draws[state.nextFrame.draws.length - 1];
+        state.showingNext = true;
+        $("showNextBtn").disabled = false;
+        $("showNextBtn").textContent = "Current frame";
+      } else {
+        state.result = state.draws[state.draws.length - 1];
+        state.showingNext = false;
+        computePlanner();
+        $("showNextBtn").disabled = true;
+        $("showNextBtn").textContent = "Show next";
+      }
+      state._imgDirty = true;
+      setBadge(mode === "next" ? "Next done" : "Done", "ok");
+      updateUI(true);
+      finish();
+      return;
+    }
+    if (msg.type === "cancelled") {
+      if (mode === "next" && (!state.nextFrame || !state.nextFrame.result)) {
+        state.nextFrame = null;
+        state.showingNext = false;
+        state.timelinePos = Math.max(0, state.draws.length - 1);
+      }
+      setBadge("Stopped", "");
+      finish();
+      updateUI(true);
+      return;
+    }
+    if (msg.type === "error") {
+      if (mode === "next" && (!state.nextFrame || !state.nextFrame.result)) {
+        state.nextFrame = null;
+        state.showingNext = false;
+        state.timelinePos = Math.max(0, state.draws.length - 1);
+      }
+      setBadge("Error", "err");
+      finish();
+      updateUI(true);
+      alert("Inference error: " + msg.message);
+      return;
+    }
+  };
+
+  es.onerror = () => {
+    if (finished) return;
+    if (state.es === es) {
+      // EventSource fires onerror when the server closes a finished SSE stream too;
+      // treat it as an error only if we never received a terminal event.
+      const anyResult = mode === "next"
+        ? (state.nextFrame && state.nextFrame.result)
+        : (state.result && state.draws.length);
+      if (!anyResult) setBadge("Disconnected", "err");
+      if (mode === "next" && !anyResult) {
+        state.nextFrame = null;
+        state.showingNext = false;
+        state.timelinePos = Math.max(0, state.draws.length - 1);
+      }
+    }
+    finish();
+    updateUI(true);
+  };
+}
+
+function stopRun() {
+  if (state.es) {
+    const es = state.es;
+    state.es = null;
+    es.close();
+  }
+  fetch("/api/cancel", { method: "POST" }).catch(() => {});
+  state.streamMode = null;
+  syncRunButtons();
+  setBadge("Stopped", "");
+  updateUI(true);
+}
+
+// ===========================================================================
+// active result / mask helpers
+// ===========================================================================
+function activeDraws() {
+  if (state.showingNext && state.nextFrame) return state.nextFrame.draws;
+  return state.draws;
+}
+
+function activeResult() {
+  const draws = activeDraws();
+  if (draws && draws.length) {
+    const i = clamp(state.timelinePos, 0, draws.length - 1);
+    return draws[i];
+  }
+  if (state.showingNext && state.nextFrame && state.nextFrame.result) return state.nextFrame.result;
+  return state.result;
+}
+
+function activeMask() {
+  const res = activeResult();
+  if (res && res.maps && res.maps.mask) return res.maps.mask;
+  const item = state.item;
+  return item ? item.maps.mask : null;
+}
+
+// ===========================================================================
+// scan planner (current result + current mask)
+// ===========================================================================
+function computePlanner() {
+  const p = state.planner;
+  p.selected = [];
+  p.selectedSet = new Set();
+  p.candidates = [];
+  p.scores = [];
+  p.lineStd = [];
+  p.lineErr = [];
+  p.stats = null;
+  const item = state.item;
+  const res = state.result;
+  if (!item || !res || !res.maps || !res.maps.std) return;
+  const H = item.H, W = item.W;
+  const missing = item.maps.mask.values;
+  const std = res.maps.std.values;
+  const err = res.maps.error ? res.maps.error.values : null;
+  const isCols = p.direction === "cols";
+  const nLines = isCols ? W : H;
+  const cnt = new Float64Array(nLines);
+  const ssum = new Float64Array(nLines);
+  const esum = new Float64Array(nLines);
+  for (let y = 0; y < H; y++) {
+    const base = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = base + x;
+      if (missing[i] < 0.5) continue;
+      const l = isCols ? x : y;
+      cnt[l] += 1;
+      ssum[l] += std[i];
+      if (err) esum[l] += err[i];
+    }
+  }
+  const candidates = [];
+  const scores = [];
+  const meanErr = [];
+  const lineStd = new Array(nLines).fill(0);
+  const lineErr = new Array(nLines).fill(0);
+  for (let l = 0; l < nLines; l++) {
+    if (cnt[l] > 0) {
+      candidates.push(l);
+      const s = ssum[l] / cnt[l];
+      const e = err ? esum[l] / cnt[l] : 0;
+      scores.push(s);
+      meanErr.push(e);
+      lineStd[l] = s;
+      lineErr[l] = e;
+    }
+  }
+  const budget = clamp(p.budget, 0, 1);
+  const k = Math.min(candidates.length, Math.round(budget * nLines));
+  let chosen = [];
+  if (p.strategy === "random") {
+    const rng = mulberry32((0x9e3779b9 ^ (item.meta.idx * 2654435761 + Math.round(budget * 1000))) >>> 0);
+    const order = candidates.map((l, i) => ({ l, r: rng() }));
+    order.sort((a, b) => a.r - b.r || a.l - b.l);
+    chosen = order.slice(0, k).map((o) => o.l);
+  } else {
+    const order = candidates.map((l, i) => ({ l, s: scores[i] }));
+    order.sort((a, b) => a.s - b.s || a.l - b.l);
+    chosen = order.slice(0, k).map((o) => o.l);
+  }
+  const selSet = new Set(chosen);
+  let sumS = 0, sumE = 0, nS = 0, sumK = 0, sumKE = 0, nK = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const l = candidates[i];
+    if (selSet.has(l)) { sumS += scores[i]; sumE += meanErr[i]; nS++; }
+    else { sumK += scores[i]; sumKE += meanErr[i]; nK++; }
+  }
+  p.selected = chosen;
+  p.selectedSet = selSet;
+  p.candidates = candidates;
+  p.scores = scores;
+  p.lineStd = lineStd;
+  p.lineErr = lineErr;
+  p.stats = {
+    lines: nLines,
+    candidates: candidates.length,
+    skipped: chosen.length,
+    skippedShare: chosen.length / Math.max(1, nLines),
+    skippedMeanStd: nS ? sumS / nS : null,
+    skippedMeanErr: nS ? sumE / nS : null,
+    keptMeanStd: nK ? sumK / nK : null,
+    keptMeanErr: nK ? sumKE / nK : null,
+  };
+}
+
+function updatePlannerMeta() {
+  const box = $("plannerMeta");
+  const p = state.planner;
+  const res = state.result;
+  const forward = state.nextFrame && state.nextFrame.info;
+  if (!state.item || !res || !res.maps.std) {
+    box.textContent = "Run a model (or load a saved run with std/) to get an uncertainty map.";
+    return;
+  }
+  const s = p.stats;
+  let html = "";
+  if (s) {
+    const share = (s.skippedShare * 100).toFixed(0);
+    html += `<div><span class="hi">${p.direction === "cols" ? "columns" : "rows"}</span>: skip <span class="hi">${s.skipped}</span> / ${s.lines} (${share}%) · candidates ${s.candidates}</div>`;
+    html += `<div>mean std — skip <span class="hi">${fmtVal(s.skippedMeanStd)}</span> · keep <span class="hi">${fmtVal(s.keptMeanStd)}</span></div>`;
+    html += `<div>mean |err| — skip <span class="hi">${fmtVal(s.skippedMeanErr)}</span> · keep <span class="hi">${fmtVal(s.keptMeanErr)}</span></div>`;
+  }
+  if (forward) {
+    const m = state.nextFrame.result ? state.nextFrame.result.metrics : null;
+    html += `<div style="margin-top:4px;"><span class="warn">next frame</span>: skipped ${forward.skipped}/${forward.lines} ${forward.direction}` +
+      (m ? ` · PSNR <span class="hi">${fmtMetric(m.PSNR, 2)}</span> · Cov90 <span class="hi">${fmtMetric(m.coverage_90, 3)}</span>` : "") + `</div>`;
+  }
+  box.innerHTML = html;
+}
+
+function updatePlannerButtons() {
+  const hasStd = !!(state.result && state.result.maps && state.result.maps.std);
+  $("nextFrameBtn").disabled = !(state.modelLoaded && state.item && hasStd && !state.es);
+  const hasNext = !!(state.nextFrame && state.nextFrame.result);
+  $("showNextBtn").disabled = !hasNext;
+  $("showNextBtn").textContent = state.showingNext ? "Current frame" : "Show next";
+}
+
+// ===========================================================================
+// charts
+// ===========================================================================
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+}
+
+function drawSeries(svgId, seriesList, opts = {}) {
+  const svg = $(svgId);
+  svg.innerHTML = "";
+  const W = 220, H = 44, pad = 4;
+  const all = [];
+  for (const s of seriesList) {
+    for (const v of s.values) if (v !== null && v !== undefined && Number.isFinite(v)) all.push(v);
+  }
+  if (opts.refVal !== null && opts.refVal !== undefined && Number.isFinite(opts.refVal)) all.push(opts.refVal);
+  if (!all.length) return;
+  let minV = Math.min(...all), maxV = Math.max(...all);
+  if (maxV - minV < 1e-9) { minV -= 1; maxV += 1; }
+  const span = maxV - minV;
+  minV -= span * 0.06; maxV += span * 0.06;
+  const xOf = (i, len) => pad + (len > 1 ? (i / (len - 1)) * (W - 2 * pad) : (W - 2 * pad) / 2);
+  const yOf = (v) => H - pad - ((v - minV) / (maxV - minV)) * (H - 2 * pad);
+
+  if (opts.refVal !== null && opts.refVal !== undefined && Number.isFinite(opts.refVal)) {
+    const ry = yOf(opts.refVal).toFixed(1);
+    svg.appendChild(svgEl("line", {
+      x1: 0, y1: ry, x2: W, y2: ry, stroke: "rgba(148,163,184,0.45)",
+      "stroke-dasharray": "3,3", "stroke-width": 1,
+    }));
+  }
+  for (const s of seriesList) {
+    const vals = s.values;
+    let d = "";
+    let started = false;
+    for (let i = 0; i < vals.length; i++) {
+      const v = vals[i];
+      if (v === null || v === undefined || !Number.isFinite(v)) { started = false; continue; }
+      const x = xOf(i, vals.length).toFixed(1);
+      const y = yOf(v).toFixed(1);
+      d += (started ? "L" : "M") + x + "," + y;
+      started = true;
+    }
+    if (!d) continue;
+    svg.appendChild(svgEl("path", {
+      d, fill: "none", stroke: s.color, "stroke-width": s.width || 1.6,
+      "stroke-linejoin": "round", "stroke-linecap": "round",
+    }));
+    if (vals.length <= 2) {
+      vals.forEach((v, i) => {
+        if (v === null || !Number.isFinite(v)) return;
+        svg.appendChild(svgEl("circle", {
+          cx: xOf(i, vals.length).toFixed(1), cy: yOf(v).toFixed(1), r: 2.4,
+          fill: s.color,
+        }));
+      });
+    }
+  }
+  if (opts.marker !== undefined && opts.marker !== null && seriesList.length) {
+    const vals = seriesList[0].values;
+    const idx = clamp(Math.round(opts.marker), 0, vals.length - 1);
+    if (vals.length) {
+      const cx = xOf(idx, vals.length);
+      svg.appendChild(svgEl("line", {
+        x1: cx.toFixed(1), y1: 0, x2: cx.toFixed(1), y2: H,
+        stroke: "rgba(255,255,255,0.28)", "stroke-width": 1,
+      }));
+      const v = vals[idx];
+      if (v !== null && Number.isFinite(v)) {
+        svg.appendChild(svgEl("circle", {
+          cx: cx.toFixed(1), cy: yOf(v).toFixed(1), r: 2.7,
+          fill: "#fff", stroke: seriesList[0].color, "stroke-width": 1.4,
+        }));
+      }
+    }
+  }
+}
+
+function drawCoverageBins(svgId, bins, overall) {
+  const svg = $(svgId);
+  svg.innerHTML = "";
+  const W = 220, H = 44, padX = 5, padTop = 5, padBot = 5;
+  const n = Math.max(1, (bins || []).length);
+  const bw = (W - 2 * padX) / n;
+  const yOf = (v) => H - padBot - clamp(v, 0, 1) * (H - padBot - padTop);
+  // 0.90 reference line
+  const ry = yOf(0.90).toFixed(1);
+  svg.appendChild(svgEl("line", {
+    x1: padX, y1: ry, x2: W - padX, y2: ry,
+    stroke: "rgba(148,163,184,0.55)", "stroke-dasharray": "3,3", "stroke-width": 1,
+  }));
+  if (!bins || !bins.length) return;
+  bins.forEach((b, i) => {
+    const v = b.coverage_90;
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return;
+    const val = clamp(Number(v), 0, 1);
+    const x = padX + i * bw + bw * 0.18;
+    const w = Math.max(1, bw * 0.64);
+    const y = yOf(val);
+    const dist = Math.abs(val - 0.90);
+    const color = dist < 0.04 ? "#34d399" : (dist < 0.10 ? "#38bdf8" : "#fb923c");
+    svg.appendChild(svgEl("rect", {
+      x: x.toFixed(1), y: y.toFixed(1), width: w.toFixed(1), height: Math.max(0.5, (H - padBot - y)).toFixed(1),
+      rx: 1.2, fill: color, opacity: 0.85,
+    }));
+    const t = svgEl("title", {});
+    t.textContent = `${b.label}px · n=${b.count} · cov90=${Number(val).toFixed(3)}`;
+    const rect = svg.lastChild;
+    rect.appendChild(t);
+  });
+}
+
+function drawScanStrip() {
+  const canvas = $("scanStrip");
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(40, rect.width), h = Math.max(12, rect.height || 24);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const p = state.planner;
+  const s = p.stats;
+  if (!s || !p.lineStd || !p.lineStd.length) {
+    $("scanStripLabel").textContent = "no planner data";
+    return;
+  }
+  const n = p.lineStd.length;
+  const candSet = new Set(p.candidates);
+  let maxV = 0;
+  for (const l of p.candidates) maxV = Math.max(maxV, p.lineStd[l]);
+  if (maxV <= 0) maxV = 1;
+  const barW = w / n;
+  for (let l = 0; l < n; l++) {
+    if (!candSet.has(l)) {
+      ctx.fillStyle = "rgba(139,152,178,0.08)";
+      ctx.fillRect(l * barW, 0, Math.max(1, barW), h);
+      continue;
+    }
+    const t = p.lineStd[l] / maxV;
+    const ci = clamp(Math.round(t * 255), 0, 255) * 3;
+    ctx.fillStyle = `rgb(${LUT_UNCERT[ci]},${LUT_UNCERT[ci + 1]},${LUT_UNCERT[ci + 2]})`;
+    ctx.fillRect(l * barW, 0, Math.max(1, barW), h);
+    if (p.selectedSet.has(l)) {
+      ctx.fillStyle = "rgba(251, 146, 60, 0.95)";
+      ctx.fillRect(l * barW, 0, Math.max(1.5, barW), 4);
+    }
+  }
+  const label = `${p.direction === "cols" ? "cols" : "rows"} · skip ${s.skipped}/${s.lines} · unc ${fmtVal(s.skippedMeanStd)}`;
+  $("scanStripLabel").textContent = label;
+}
+
+// ===========================================================================
+// visualization / canvas
+// ===========================================================================
+function syncSegButtons() {
+  for (const [id, prop] of [["viewSeg", "view"], ["overlaySeg", "overlay"]]) {
+    const el = $(id);
+    el.querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.val === state[prop]);
+    });
+  }
+  const dirEl = $("plannerDirSeg");
+  dirEl.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.val === state.planner.direction);
+  });
+  $("strategySelect").value = state.planner.strategy;
+  $("budgetSlider").value = String(Math.round(state.planner.budget * 100));
+  $("budgetVal").textContent = `${Math.round(state.planner.budget * 100)}%`;
+}
+
+function baseMapForView() {
+  const item = state.item;
+  if (!item) return null;
+  const res = activeResult();
+  if (state.view === "truth") return item.maps.clean;
+  if (state.view === "recon" && res && res.maps && res.maps.recon) return res.maps.recon;
+  return item.maps.scarred;
+}
+
+function overlayMap() {
+  const res = activeResult();
+  if (!res || !res.maps) return null;
+  if (state.overlay === "uncertainty" && res.maps.std) return { map: res.maps.std, lut: LUT_UNCERT, kind: "uncertainty" };
+  if (state.overlay === "error" && res.maps.error) return { map: res.maps.error, lut: LUT_ERROR, kind: "error" };
+  return null;
+}
+
+function buildImageCanvas() {
+  const item = state.item;
+  if (!item) return;
+  const H = item.H, W = item.W;
+  if (!state._imgCanvas || state._imgCanvas.width !== W || state._imgCanvas.height !== H) {
+    state._imgCanvas = document.createElement("canvas");
+    state._imgCanvas.width = W;
+    state._imgCanvas.height = H;
+  }
+  const ctx = state._imgCanvas.getContext("2d");
+  const imgData = ctx.createImageData(W, H);
+  const data = imgData.data;
+  const base = baseMapForView();
+  if (!base) { state._imgDirty = false; return; }
+  const bv = base.values;
+  const lo = item.displayLo, hi = item.displayHi;
+  const inv = 1 / ((hi - lo) || 1);
+  const ov = overlayMap();
+  let ovVals = null, ovLut = null, ovLo = 0, ovInv = 0;
+  if (ov) {
+    ovVals = ov.map.values;
+    ovLut = ov.lut;
+    ovLo = ov.map.clipLo ?? ov.map.lo;
+    const ovHi = ov.map.clipHi ?? ov.map.hi;
+    ovInv = 1 / ((ovHi - ovLo) || 1);
+  }
+  const alpha = state.overlayAlpha;
+  for (let i = 0; i < W * H; i++) {
+    let g = (bv[i] - lo) * inv;
+    g = g < 0 ? 0 : (g > 1 ? 1 : g);
+    let r = g * 255, gg = r, b = r;
+    if (ovVals) {
+      let t = (ovVals[i] - ovLo) * ovInv;
+      t = t < 0 ? 0 : (t > 1 ? 1 : t);
+      if (t > 0) {
+        const a = alpha * Math.min(1, t * 4);
+        const li = Math.round(t * 255) * 3;
+        r = r * (1 - a) + ovLut[li] * a;
+        gg = gg * (1 - a) + ovLut[li + 1] * a;
+        b = b * (1 - a) + ovLut[li + 2] * a;
+      }
+    }
+    const p = i * 4;
+    data[p] = r; data[p + 1] = gg; data[p + 2] = b; data[p + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  state._imgDirty = false;
+}
+
+function buildMaskPath(maskMap) {
+  const item = state.item;
+  const H = item.H, W = item.W;
+  const m = maskMap.values;
+  const path = new Path2D();
+  const isM = (x, y) => (x >= 0 && y >= 0 && x < W && y < H && m[y * W + x] > 0.5);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!isM(x, y)) continue;
+      if (!isM(x, y - 1)) { path.moveTo(x, y); path.lineTo(x + 1, y); }
+      if (!isM(x, y + 1)) { path.moveTo(x, y + 1); path.lineTo(x + 1, y + 1); }
+      if (!isM(x - 1, y)) { path.moveTo(x, y); path.lineTo(x, y + 1); }
+      if (!isM(x + 1, y)) { path.moveTo(x + 1, y); path.lineTo(x + 1, y + 1); }
+    }
+  }
+  return path;
+}
+
+function drawScene() {
+  const canvas = $("imgCanvas");
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const item = state.item;
+  if (!item) return;
+  if (state._imgDirty) buildImageCanvas();
+  const H = item.H, W = item.W;
+  const pad = 22;
+  const fit = Math.min((w - 2 * pad) / W, (h - 2 * pad) / H);
+  const scale = fit * state.zoom;
+  const originX = w / 2 + state.panX - W * scale / 2;
+  const originY = h / 2 + state.panY - H * scale / 2;
+  state._layout = { originX, originY, scale, fit, w, h };
+
+  ctx.imageSmoothingEnabled = scale < 1.2;
+  ctx.drawImage(state._imgCanvas, originX, originY, W * scale, H * scale);
+
+  // planned skip lines
+  if (state.showPlanner && !state.showingNext && state.planner.selected.length) {
+    ctx.save();
+    ctx.fillStyle = "rgba(251, 146, 60, 0.16)";
+    const p = state.planner;
+    for (const l of p.selected) {
+      if (p.direction === "cols") {
+        ctx.fillRect(originX + l * scale, originY, Math.max(1, scale), H * scale);
+      } else {
+        ctx.fillRect(originX, originY + l * scale, W * scale, Math.max(1, scale));
+      }
+    }
+    ctx.fillStyle = "rgba(251, 146, 60, 0.95)";
+    for (const l of p.selected) {
+      if (p.direction === "cols") {
+        ctx.fillRect(originX + l * scale, originY - 6, Math.max(1.5, scale), 4);
+      } else {
+        ctx.fillRect(originX - 6, originY + l * scale, 4, Math.max(1.5, scale));
+      }
+    }
+    ctx.restore();
+  }
+
+  // mask outline
+  if (state.showMask) {
+    const maskMap = activeMask();
+    if (maskMap) {
+      let path = maskMap._maskPath;
+      if (!path) { path = buildMaskPath(maskMap); maskMap._maskPath = path; }
+      ctx.save();
+      ctx.translate(originX, originY);
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = (state.showingNext) ? "rgba(56, 189, 248, 0.95)" : "rgba(255, 105, 105, 0.95)";
+      ctx.lineWidth = 1.25 / scale;
+      ctx.stroke(path);
+      ctx.restore();
+    }
+  }
+
+  // hover crosshair
+  if (state.hover) {
+    const { x, y } = state.hover;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY + (y + 0.5) * scale);
+    ctx.lineTo(originX + W * scale, originY + (y + 0.5) * scale);
+    ctx.moveTo(originX + (x + 0.5) * scale, originY);
+    ctx.lineTo(originX + (x + 0.5) * scale, originY + H * scale);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.strokeRect(originX + x * scale, originY + y * scale, Math.max(1, scale), Math.max(1, scale));
+    ctx.restore();
+  }
+
+  // corner colour-map legend (drawn on canvas bottom-right)
+  const ov = overlayMap();
+  if (ov) {
+    const lw = 110, lh = 9, lx = w - lw - 14, ly = h - 26;
+    const lctx = ctx;
+    for (let i = 0; i < lw; i++) {
+      const li = Math.round((i / (lw - 1)) * 255) * 3;
+      lctx.fillStyle = `rgb(${ov.lut[li]},${ov.lut[li + 1]},${ov.lut[li + 2]})`;
+      lctx.fillRect(lx + i, ly, 1, lh);
+    }
+    lctx.strokeStyle = "rgba(255,255,255,0.25)";
+    lctx.strokeRect(lx, ly, lw, lh);
+    lctx.fillStyle = "rgba(230,237,247,0.8)";
+    lctx.font = "10px ui-monospace, Menlo, monospace";
+    lctx.textAlign = "left";
+    const mx = ov.map.clipHi ?? ov.map.hi;
+    lctx.fillText("0", lx, ly + lh + 11);
+    lctx.textAlign = "right";
+    lctx.fillText(fmtVal(mx) + (ov.kind === "uncertainty" ? " std" : " |err|"), lx + lw, ly + lh + 11);
+  }
+}
+
+function canvasPointToPixel(evt) {
+  const canvas = $("imgCanvas");
+  const rect = canvas.getBoundingClientRect();
+  const mx = evt.clientX - rect.left, my = evt.clientY - rect.top;
+  const L = state._layout;
+  if (!L || !state.item) return null;
+  const x = Math.floor((mx - L.originX) / L.scale);
+  const y = Math.floor((my - L.originY) / L.scale);
+  const inside = x >= 0 && y >= 0 && x < state.item.W && y < state.item.H;
+  return { mx, my, x, y, inside, rect };
+}
+
+function updateTooltip(evt) {
+  const tip = $("tooltip");
+  const pt = canvasPointToPixel(evt);
+  if (!pt || !pt.inside) {
+    tip.style.display = "none";
+    state.hover = null;
+    return;
+  }
+  state.hover = { x: pt.x, y: pt.y };
+  const item = state.item;
+  const W = item.W;
+  const i = pt.y * W + pt.x;
+  const res = activeResult();
+  const mask = activeMask();
+  const lines = [];
+  lines.push(`PIXEL (${pt.x}, ${pt.y})`);
+  lines.push(`input ${fmtVal(item.maps.scarred.values[i])} · truth ${fmtVal(item.maps.clean.values[i])}`);
+  if (res && res.maps.recon) lines.push(`recon ${fmtVal(res.maps.recon.values[i])}`);
+  if (res && res.maps.error) lines.push(`|err| ${fmtVal(res.maps.error.values[i])}`);
+  if (res && res.maps.std) lines.push(`std ${fmtVal(res.maps.std.values[i])}`);
+  const miss = mask ? mask.values[i] > 0.5 : false;
+  lines.push(miss ? "MISSING (inpainted)" : "measured");
+  const lineIdx = state.planner.direction === "cols" ? pt.x : pt.y;
+  if (state.showPlanner && !state.showingNext && state.planner.selectedSet.has(lineIdx)) {
+    lines.push("planner: skip next frame");
+  }
+  tip.innerHTML = lines.map((l) => `<div>${l}</div>`).join("");
+  tip.style.display = "block";
+  const maxX = pt.rect.width - tip.offsetWidth - 8;
+  const maxY = pt.rect.height - tip.offsetHeight - 8;
+  tip.style.left = Math.max(4, Math.min(maxX, pt.mx + 12)) + "px";
+  tip.style.top = Math.max(4, Math.min(maxY, pt.my - 10)) + "px";
+}
+
+// ===========================================================================
+// UI update
+// ===========================================================================
+function updateUI(force = false) {
+  const item = state.item;
+  const res = activeResult();
+  const draws = activeDraws();
+  if (!item) return;
+
+  // HUD
+  $("hudSample").textContent = `${state.split} #${item.meta.idx}`;
+  $("hudDamage").textContent = `${item.meta.label || "?"} · ${(item.meta.coverage * 100).toFixed(1)}%`;
+  if (res && res.metrics) {
+    const m = res.metrics;
+    $("hudPsnr").textContent = fmtMetric(m.PSNR, 2) + (m.PSNR === "inf" || m.PSNR === null ? "" : " dB");
+    $("hudSsim").textContent = fmtMetric(m.SSIM, 3);
+    $("hudGrad").textContent = fmtMetric(m.gradient_Pearson, 3);
+    $("hudUncErr").textContent = fmtMetric(m.uncertainty_vs_error_Pearson, 3);
+    $("hudCov").textContent = fmtMetric(m.coverage_90, 3);
+    $("hudTime").textContent = fmtMs(res.timing_ms);
+  } else {
+    for (const id of ["hudPsnr", "hudSsim", "hudGrad", "hudUncErr", "hudCov", "hudTime"]) $(id).textContent = "—";
+  }
+  if (state.showingNext && state.nextFrame && state.nextFrame.result) {
+    const info = (state.nextFrame.result.planner || (state.nextFrame.info)) || null;
+    $("hudNextPill").style.display = "inline-block";
+    const dir = info ? info.direction : "?";
+    const budget = info ? Math.round(info.budget * 100) : Math.round(state.planner.budget * 100);
+    $("hudNext").textContent = `skip ${budget}% ${dir}`;
+  } else {
+    $("hudNextPill").style.display = "none";
+  }
+
+  // timeline
+  const nDraws = draws ? draws.length : 0;
+  const pos = nDraws ? clamp(state.timelinePos, 0, nDraws - 1) : 0;
+  $("timeSlider").max = String(Math.max(0, nDraws - 1));
+  $("timeSlider").value = String(pos);
+  $("timeSlider").disabled = nDraws < 2;
+  $("playBtn").disabled = nDraws < 2;
+  $("prevBtn").disabled = nDraws < 2;
+  $("nextBtn").disabled = nDraws < 2;
+  if (nDraws) {
+    const snap = draws[pos];
+    const nTotal = snap.n || nDraws;
+    $("timeLabel").textContent = `${state.showingNext ? "Next " : ""}Draw ${pos + 1} / ${nTotal}` +
+      (snap.ms !== undefined && snap.ms !== null ? ` · ${fmtMs(snap.ms)}` : "");
+    $("playBtn").textContent = state.playing ? "⏸ Pause" : "▶ Play";
+  } else {
+    $("timeLabel").textContent = "—";
+    $("playBtn").textContent = "▶ Play";
+  }
+
+  // charts: draw-based
+  const psnrVals = (draws || []).map((d) => metricNum(d.metrics ? d.metrics.PSNR : null));
+  const covVals = (draws || []).map((d) => metricNum(d.metrics ? d.metrics.coverage_90 : null));
+  drawSeries("chPsnr", psnrVals.some((v) => v !== null) ? [{ values: psnrVals, color: "#38bdf8" }] : [], { marker: nDraws ? pos : null });
+  drawSeries("chCov", covVals.some((v) => v !== null) ? [{ values: covVals, color: "#34d399" }] : [], { refVal: 0.90, marker: nDraws ? pos : null });
+  const curM = res && res.metrics ? res.metrics : {};
+  $("chPsnrVal").textContent = fmtMetric(curM.PSNR, 2);
+  $("chCovVal").textContent = fmtMetric(curM.coverage_90, 3);
+
+  // planner chart + strip + meta
+  const p = state.planner;
+  const hasPlanner = p.lineStd.length > 0;
+  drawSeries("chRows",
+    hasPlanner ? [
+      { values: p.lineStd, color: "#38bdf8" },
+      { values: p.lineErr, color: "#fb7185" },
+    ] : [],
+    {});
+  $("chRowsVal").textContent = p.stats ? `skip ${p.stats.skipped}/${p.stats.lines}` : "—";
+
+  // distance coverage chart
+  const bins = res && res.calibration ? res.calibration : [];
+  drawCoverageBins("chDist", bins, curM.coverage_90);
+  const covAvg = bins.length
+    ? (() => {
+        const vals = bins.map((b) => (b.coverage_90 === null || b.coverage_90 === undefined ? null : Number(b.coverage_90))).filter((v) => v !== null && Number.isFinite(v));
+        return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      })()
+    : null;
+  $("chDistVal").textContent = covAvg !== null ? covAvg.toFixed(2) : "—";
+  drawScanStrip();
+
+  // legend overlay label
+  const ov = overlayMap();
+  const gradEl = $("legendGrad");
+  if (ov) {
+    gradEl.style.display = "inline-block";
+    if (ov.kind === "uncertainty") {
+      gradEl.style.background = "linear-gradient(90deg, rgb(0,0,4), rgb(181,54,122), rgb(252,253,191))";
+      $("legendOverlay").textContent = "uncertainty (std)";
+    } else {
+      gradEl.style.background = "linear-gradient(90deg, rgb(48,18,59), rgb(44,229,153), rgb(238,110,30), rgb(122,4,3))";
+      $("legendOverlay").textContent = "|error|";
+    }
+  } else {
+    gradEl.style.display = "none";
+    $("legendOverlay").textContent = "no overlay";
+  }
+
+  // planner controls state
+  updatePlannerMeta();
+  syncRunButtons();
+  $("exportBtn").disabled = !res;
+  $("randItemBtn").disabled = false;
+  if (force) syncSegButtons();
+  state._imgDirty = true;
+  drawScene();
+  if (state._layout) {
+    // hide stale tooltip when result changes
+    if (!state.hover) $("tooltip").style.display = "none";
+  }
+}
+
+// ===========================================================================
+// playback
+// ===========================================================================
+function startPlayback() {
+  const draws = activeDraws();
+  if (!draws || draws.length < 2) return;
+  if (state.timelinePos >= draws.length - 1) state.timelinePos = 0;
+  state.playing = true;
+  state.playAccum = 0;
+  state.lastTick = performance.now();
+  $("playBtn").textContent = "⏸ Pause";
+}
+function stopPlayback() {
+  state.playing = false;
+  $("playBtn").textContent = "▶ Play";
+}
+function setTimelinePos(val) {
+  const draws = activeDraws();
+  if (!draws || !draws.length) return;
+  state.timelinePos = clamp(Math.round(Number(val) || 0), 0, draws.length - 1);
+  state._imgDirty = true;
+  updateUI(false);
+}
+
+// ===========================================================================
+// export
+// ===========================================================================
+function exportCurrentJson() {
+  const item = state.item;
+  const res = activeResult();
+  if (!item || !res) return;
+  const payload = {
+    saved_at: new Date().toISOString(),
+    sample: item.meta,
+    view: {
+      showing_next_frame: state.showingNext,
+      view: state.view,
+      overlay: state.overlay,
+      timeline_draw: state.timelinePos + 1,
+      draws: (activeDraws() || []).length,
+    },
+    result: {
+      metrics: res.metrics,
+      calibration: res.calibration,
+      timing_ms: res.timing_ms,
+      params: res.params,
+      source: res.source,
+      kind: res.kind,
+      planner: res.planner || null,
+    },
+    planner: {
+      direction: state.planner.direction,
+      budget: state.planner.budget,
+      strategy: state.planner.strategy,
+      stats: state.planner.stats,
+      skipped_lines: state.planner.selected,
+      next_frame_info: state.nextFrame ? state.nextFrame.info : null,
+      next_frame_metrics: state.nextFrame && state.nextFrame.result ? state.nextFrame.result.metrics : null,
+    },
+    draws: (activeDraws() || []).map((d) => ({
+      draw: d.draw, ms: d.ms, metrics: d.metrics, calibration: d.calibration,
+    })),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `inpainting_${item.meta.split}_${item.meta.idx}_${item.meta.label || "sample"}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ===========================================================================
+// event bindings
+// ===========================================================================
+function bindEvents() {
+  // saved runs
+  $("savedRunSelect").addEventListener("change", () => {
+    localStorage.setItem("miv_run", $("savedRunSelect").value || "");
+    updateSavedMeta();
+  });
+  $("loadSavedBtn").addEventListener("click", () => {
+    if (!state.item) return;
+    startInfer("saved");
+  });
+
+  // model
+  $("loadModelBtn").addEventListener("click", loadModel);
+  $("ckptSelect").addEventListener("change", () => { $("ckptCustom").value = ""; });
+
+  // sample
+  $("splitSelect").addEventListener("change", async () => {
+    stopIfRunning();
+    stopPlayback();
+    state.split = $("splitSelect").value;
+    localStorage.setItem("miv_split", state.split);
+    state.labelFilter = "all";
+    state.item = null;
+    await refreshItems(true);
+  });
+  $("labelSelect").addEventListener("change", async () => {
+    stopIfRunning();
+    stopPlayback();
+    state.labelFilter = $("labelSelect").value;
+    localStorage.setItem("miv_label", state.labelFilter);
+    populateItemSelect();
+    const items = visibleItems();
+    if (items.length) await loadItem(items[0].idx);
+  });
+  $("itemSelect").addEventListener("change", () => {
+    const idx = parseInt($("itemSelect").value, 10);
+    if (Number.isFinite(idx)) loadItem(idx);
+  });
+  $("randItemBtn").addEventListener("click", () => {
+    const items = visibleItems();
+    if (!items.length) return;
+    const it = items[Math.floor(Math.random() * items.length)];
+    $("itemSelect").value = String(it.idx);
+    loadItem(it.idx);
+  });
+
+  // inference controls
+  $("nSamplesSlider").addEventListener("input", (e) => { $("nSamplesVal").textContent = e.target.value; });
+  $("stepsSlider").addEventListener("input", (e) => { $("stepsVal").textContent = e.target.value; });
+  $("etaSlider").addEventListener("input", (e) => { $("etaVal").textContent = Number(e.target.value).toFixed(2); });
+  $("randSeedBtn").addEventListener("click", () => { $("seedInput").value = Math.floor(Math.random() * 100000); });
+  $("runModelBtn").addEventListener("click", () => startInfer("model"));
+  $("runBaselineBtn").addEventListener("click", () => startInfer("baseline"));
+  $("stopBtn").addEventListener("click", stopRun);
+
+  // planner
+  $("plannerDirSeg").querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.planner.direction = btn.dataset.val;
+      syncSegButtons();
+      clearNextFrame();
+      computePlanner();
+      updateUI(true);
+    });
+  });
+  $("strategySelect").addEventListener("change", (e) => {
+    state.planner.strategy = e.target.value;
+    clearNextFrame();
+    computePlanner();
+    updateUI(true);
+  });
+  $("budgetSlider").addEventListener("input", (e) => {
+    state.planner.budget = Number(e.target.value) / 100;
+    $("budgetVal").textContent = `${e.target.value}%`;
+    clearNextFrame();
+    computePlanner();
+    updateUI(true);
+  });
+  $("nextFrameBtn").addEventListener("click", startNextFrame);
+  $("showNextBtn").addEventListener("click", () => {
+    if (!state.nextFrame || !state.nextFrame.result) return;
+    state.showingNext = !state.showingNext;
+    const draws = activeDraws();
+    state.timelinePos = draws && draws.length ? draws.length - 1 : 0;
+    state._imgDirty = true;
+    $("showNextBtn").textContent = state.showingNext ? "Current frame" : "Show next";
+    updateUI(true);
+  });
+
+  // visualization
+  $("viewSeg").querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.view = btn.dataset.val;
+      syncSegButtons();
+      state._imgDirty = true;
+      drawScene();
+    });
+  });
+  $("overlaySeg").querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.overlay = btn.dataset.val;
+      syncSegButtons();
+      state._imgDirty = true;
+      updateUI(true);
+    });
+  });
+  $("alphaSlider").addEventListener("input", (e) => {
+    state.overlayAlpha = Number(e.target.value);
+    $("alphaVal").textContent = state.overlayAlpha.toFixed(2);
+    state._imgDirty = true;
+    drawScene();
+  });
+  $("showMaskChk").addEventListener("change", (e) => { state.showMask = e.target.checked; drawScene(); });
+  $("showPlannerChk").addEventListener("change", (e) => { state.showPlanner = e.target.checked; drawScene(); });
+  $("resetViewBtn").addEventListener("click", () => {
+    state.zoom = 1; state.panX = 0; state.panY = 0;
+    drawScene();
+  });
+  $("exportBtn").addEventListener("click", exportCurrentJson);
+
+  // timeline
+  $("timeSlider").addEventListener("input", (e) => {
+    stopPlayback();
+    setTimelinePos(Number(e.target.value));
+  });
+  $("playBtn").addEventListener("click", () => (state.playing ? stopPlayback() : startPlayback()));
+  $("prevBtn").addEventListener("click", () => {
+    stopPlayback();
+    setTimelinePos(state.timelinePos - 1);
+  });
+  $("nextBtn").addEventListener("click", () => {
+    stopPlayback();
+    setTimelinePos(state.timelinePos + 1);
+  });
+
+  // canvas mouse
+  const canvas = $("imgCanvas");
+  canvas.addEventListener("mousedown", (e) => {
+    state.dragging = true;
+    state.lastMouse = [e.clientX, e.clientY];
+    canvas.classList.add("dragging");
+  });
+  window.addEventListener("mouseup", () => {
+    state.dragging = false;
+    canvas.classList.remove("dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (state.dragging) {
+      const dx = e.clientX - state.lastMouse[0];
+      const dy = e.clientY - state.lastMouse[1];
+      state.lastMouse = [e.clientX, e.clientY];
+      state.panX += dx;
+      state.panY += dy;
+      drawScene();
+      $("tooltip").style.display = "none";
+      return;
+    }
+    if (e.target === canvas) {
+      updateTooltip(e);
+      drawScene();
+    } else {
+      $("tooltip").style.display = "none";
+      if (state.hover) {
+        state.hover = null;
+        drawScene();
+      }
+    }
+  });
+  canvas.addEventListener("mouseleave", () => {
+    state.hover = null;
+    $("tooltip").style.display = "none";
+    drawScene();
+  });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const pt = canvasPointToPixel(e);
+    if (!pt) return;
+    const L = state._layout;
+    const mx = pt.mx, my = pt.my;
+    const beforeX = (mx - L.originX) / L.scale;
+    const beforeY = (my - L.originY) / L.scale;
+    const factor = e.deltaY > 0 ? 1 / 1.12 : 1.12;
+    state.zoom = clamp(state.zoom * factor, 0.25, 32);
+    const newScale = L.fit * state.zoom;
+    const W = state.item.W, H = state.item.H;
+    state.panX = mx - beforeX * newScale - L.w / 2 + W * newScale / 2;
+    state.panY = my - beforeY * newScale - L.h / 2 + H * newScale / 2;
+    drawScene();
+  }, { passive: false });
+
+  // keyboard
+  window.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+    if (e.code === "Space") { e.preventDefault(); state.playing ? stopPlayback() : startPlayback(); }
+    if (e.code === "ArrowLeft") { stopPlayback(); setTimelinePos(state.timelinePos - 1); }
+    if (e.code === "ArrowRight") { stopPlayback(); setTimelinePos(state.timelinePos + 1); }
+    if (e.key === "r" || e.key === "R") { state.zoom = 1; state.panX = 0; state.panY = 0; drawScene(); }
+  });
+
+  window.addEventListener("resize", () => drawScene());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopPlayback(); });
+}
+
+// 60fps tick: timeline playback only
+function tick(now) {
+  if (state.playing) {
+    const draws = activeDraws();
+    if (draws && draws.length >= 2) {
+      const dt = Math.min(0.25, (now - state.lastTick) / 1000);
+      state.lastTick = now;
+      const rate = Number($("fpsSelect").value) || 1;
+      state.playAccum = (state.playAccum || 0) + dt * rate;
+      if (state.playAccum >= 1) {
+        const steps = Math.floor(state.playAccum);
+        state.playAccum -= steps;
+        let pos = state.timelinePos + steps;
+        if (pos > draws.length - 1) pos = pos % draws.length;
+        state.timelinePos = pos;
+        state._imgDirty = true;
+        updateUI(false);
+      }
+    } else {
+      stopPlayback();
+    }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+init();
+</script>
+</body>
+</html>
