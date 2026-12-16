@@ -93,15 +93,19 @@ def clean_paths(split: str, manifest=ROOT / "data" / "split_manifest.csv") -> li
 
 
 class RandomDamageDataset(Dataset):
-    """Clean images + fresh random damage at every draw: (input, valid, target)."""
+    """Clean images + fresh random damage at every draw: (input, valid, target[, mu, sd])."""
 
-    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0, aug=None):
-        """aug: None = flips + crop only (as before), or an augment.AugConfig (rotation, zoom...)."""
+    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0, aug=None,
+                 return_stats=False, sd_eps=0.02):
+        """aug: None = flips + crop only (as before), or an augment.AugConfig (rotation, zoom...).
+        return_stats: also return mean and std of the measured pixels of the full frame (diffusion)."""
         self.images = [normalise(read_image(p))[0] for p in paths]
         self.crop = crop
         self.n = samples_per_epoch
         self.rng = np.random.default_rng(seed)
         self.aug = aug
+        self.return_stats = return_stats
+        self.sd_eps = sd_eps
 
     def __len__(self):
         return self.n
@@ -116,13 +120,13 @@ class RandomDamageDataset(Dataset):
         if rng.random() < 0.5:
             img = img[::-1, :]
         mask = sample_mask(img.shape, rng)          # damage made on the full frame, then cropped
+        valid_full = (~mask).astype(np.float32)
         H, W = img.shape
         c = self.crop
         y, x = int(rng.integers(0, H - c + 1)), int(rng.integers(0, W - c + 1))
-        img = np.ascontiguousarray(img[y:y + c, x:x + c])
-        valid = (~mask[y:y + c, x:x + c]).astype(np.float32)
-        return (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
-                torch.from_numpy(img)[None])
+        crop = np.ascontiguousarray(img[y:y + c, x:x + c])
+        valid = np.ascontiguousarray(valid_full[y:y + c, x:x + c])
+        return self._pack(crop, valid, img, valid_full)
 
     def _augmented(self, full, rng):
         from .augment import augment
@@ -132,10 +136,29 @@ class RandomDamageDataset(Dataset):
         # val/test damage), never rotated: lines stay in the scan direction
         H, W = full.shape
         mask = sample_mask((H, W), rng)
+        valid_full = (~mask).astype(np.float32)
         y, x = int(rng.integers(0, H - c + 1)), int(rng.integers(0, W - c + 1))
-        valid = (~mask[y:y + c, x:x + c]).astype(np.float32)
-        return (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
-                torch.from_numpy(img)[None])
+        valid = np.ascontiguousarray(valid_full[y:y + c, x:x + c])
+        # stats from the full frame and its mask, as at inference: augment() only flips,
+        # rotates, zooms and crops (no intensity change), so the value distribution is kept
+        return self._pack(img, valid, full, valid_full)
+
+    def _measured_stats(self, img, valid):
+        """Mean and std of the measured pixels of a full frame (the diffusion model's scaling)."""
+        n = float(valid.sum())
+        if n < 16:
+            return 0.5, 0.25
+        mu = float((img * valid).sum() / n)
+        var = float((((img - mu) * valid) ** 2).sum() / n)
+        return mu, max(float(np.sqrt(var)), self.sd_eps)
+
+    def _pack(self, crop, valid, full, valid_full):
+        out = (torch.from_numpy(crop * valid)[None], torch.from_numpy(valid)[None],
+               torch.from_numpy(crop)[None])
+        if not self.return_stats:
+            return out
+        mu, sd = self._measured_stats(full, valid_full)
+        return (*out, torch.tensor([mu], dtype=torch.float32), torch.tensor([sd], dtype=torch.float32))
 
 
 def _seed_worker(worker_id):
