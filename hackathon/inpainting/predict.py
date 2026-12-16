@@ -1,10 +1,10 @@
 """Reconstruct every image of a scar.py manifest and write an uncertainty (std) map for each.
 
     # 1. calibrate the uncertainty on the val set (needs the clean images)
-    python -m inpainting.predict --ckpt runs/unet/best.pt --manifest data/scarred/val/manifest.csv \
+    python -m hackathon.inpainting.predict --ckpt runs/unet/best.pt --manifest data/scarred/val/manifest.csv \
            --out runs/unet/pred_val --calibrate
     # 2. predict the test set with that calibration
-    python -m inpainting.predict --ckpt runs/unet/best.pt --manifest data/scarred/test/manifest.csv \
+    python -m hackathon.inpainting.predict --ckpt runs/unet/best.pt --manifest data/scarred/test/manifest.csv \
            --out runs/unet/pred_test
     # 3. score
     python evaluate.py --manifest data/scarred/test/manifest.csv --recon runs/unet/pred_test/recon \

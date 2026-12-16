@@ -1,6 +1,6 @@
-"""Train the conditional diffusion model (inpainting/diffusion.py).
+"""Train the conditional diffusion model (hackathon/inpainting/diffusion.py).
 
-    python -m inpainting.train_diffusion --epochs 100 --out runs/diffusion
+    python -m hackathon.inpainting.train_diffusion --epochs 100 --out runs/diffusion
 
 Same data as the U-Net: clean training images with fresh random damage at every draw, 128x128 crops.
 Every --val-every epochs the EMA weights draw a few samples on part of the fixed val set; the

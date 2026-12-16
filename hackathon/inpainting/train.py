@@ -1,8 +1,8 @@
 """Train the probabilistic U-Net.
 
-    python -m inpainting.train --epochs 40 --out runs/unet
+    python -m hackathon.inpainting.train --epochs 40 --out runs/unet
 
-Training images get fresh random damage at every draw (inpainting/data.py).
+Training images get fresh random damage at every draw (hackathon/inpainting/data.py).
 Validation uses the fixed scarred val set (data/scarred/val) so scores are comparable between runs.
 """
 

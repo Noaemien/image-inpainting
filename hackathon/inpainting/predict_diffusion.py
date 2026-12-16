@@ -2,16 +2,16 @@
 reconstruction = their mean (or median, or one draw), uncertainty = their std.
 
     # 1. calibrate the uncertainty on the val set (needs the clean images)
-    python -m inpainting.predict_diffusion --ckpt runs/diffusion/best.pt \
+    python -m hackathon.inpainting.predict_diffusion --ckpt runs/diffusion/best.pt \
            --manifest data/scarred/val/manifest.csv --out runs/diffusion/pred_val --calibrate
     # 2. predict the test set with that calibration
-    python -m inpainting.predict_diffusion --ckpt runs/diffusion/best.pt \
+    python -m hackathon.inpainting.predict_diffusion --ckpt runs/diffusion/best.pt \
            --manifest data/scarred/test/manifest.csv --out runs/diffusion/pred_test
     # 3. score
     python evaluate.py --manifest data/scarred/test/manifest.csv --recon runs/diffusion/pred_test/recon \
            --uncertainty runs/diffusion/pred_test/std
 
-Outputs and calibration work exactly as in inpainting/predict.py (same files, same calibration.json).
+Outputs and calibration work exactly as in hackathon/inpainting/predict.py (same files, same calibration.json).
 Cost: n_samples x steps network passes per image (16 x 50 = 800 by default).
 """
 

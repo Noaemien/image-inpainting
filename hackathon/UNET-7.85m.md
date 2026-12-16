@@ -1,10 +1,11 @@
 # Hackathon: probabilistic U-Net (7.85 M parameters)
 
-Our baseline for challenge 1.2 / 1.3 "Fill the Gaps" (see [`PROBLEM.md`](PROBLEM.md)).
+Our baseline for challenge 1.2 / 1.3 "Fill the Gaps" (see [`PROBLEM.md`](../PROBLEM.md)).
 A U-Net takes a damaged SPM/SICM image and its mask and returns, for every image,
 **a reconstruction** and **a per-pixel uncertainty map** (standard deviation).
 
-Branch: `feat/unet-probabiliste`. Code: [`inpainting/`](inpainting/).
+Developed on branch `feat/unet-probabiliste`, now in `main`. Code: [`hackathon/inpainting/`](inpainting/).
+Commands run from the repository root. Follow-up model: [diffusion](DIFFUSION-14.6m.md).
 
 ---
 
@@ -56,10 +57,10 @@ Uncertainty calibrated with **one global factor** (0.666) fitted on val.
 
 | File | Role |
 |---|---|
-| `inpainting/data.py` | loads the clean images (`data/split_manifest.csv`), creates **new random damage at every draw** with `scar.py`: random combinations, the 8 val/test recipes and strong undersampling, 2-85 % missing |
-| `inpainting/model.py` | U-Net (GroupNorm, SiLU, 4 levels) with two outputs: mean and log-variance. Loss: **beta-NLL** (beta = 0.5) on the missing pixels. Picks the device automatically: CUDA > MPS > CPU |
-| `inpainting/train.py` | trains on random 128x128 crops, scores the fixed `data/scarred/val` set after each epoch, keeps `best.pt` (lowest val MSE) |
-| `inpainting/predict.py` | reconstructs every image of a `manifest.csv`, writes the reconstruction and the std map, and calibrates the std on val |
+| `hackathon/inpainting/data.py` | loads the clean images (`data/split_manifest.csv`), creates **new random damage at every draw** with `scar.py`: random combinations, the 8 val/test recipes and strong undersampling, 2-85 % missing |
+| `hackathon/inpainting/model.py` | U-Net (GroupNorm, SiLU, 4 levels) with two outputs: mean and log-variance. Loss: **beta-NLL** (beta = 0.5) on the missing pixels. Picks the device automatically: CUDA > MPS > CPU |
+| `hackathon/inpainting/train.py` | trains on random 128x128 crops, scores the fixed `data/scarred/val` set after each epoch, keeps `best.pt` (lowest val MSE) |
+| `hackathon/inpainting/predict.py` | reconstructs every image of a `manifest.csv`, writes the reconstruction and the std map, and calibrates the std on val |
 
 Measured pixels are always copied unchanged: the model only fills the holes.
 Images are normalised by their dtype maximum (16-bit and 8-bit images are mixed in the data).
@@ -90,8 +91,8 @@ No clear winner: distance helps large holes but lowers "uncertainty vs error", a
 the damage *shape* more than on distance alone. To be re-checked with the real `unet_b32` model:
 
 ```bash
-uv run python -m inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/val/manifest.csv --out runs/unet_b32/pred_val_dist --calibrate --calibration-mode distance --calibration runs/unet_b32/cal_distance.json
-uv run python -m inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/test/manifest.csv --out runs/unet_b32/pred_test_dist --calibration runs/unet_b32/cal_distance.json
+uv run python -m hackathon.inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/val/manifest.csv --out runs/unet_b32/pred_val_dist --calibrate --calibration-mode distance --calibration runs/unet_b32/cal_distance.json
+uv run python -m hackathon.inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/test/manifest.csv --out runs/unet_b32/pred_test_dist --calibration runs/unet_b32/cal_distance.json
 uv run python evaluate.py --manifest data/scarred/test/manifest.csv --recon runs/unet_b32/pred_test_dist/recon --uncertainty runs/unet_b32/pred_test_dist/std
 ```
 
@@ -106,11 +107,11 @@ from `scripts/prepare_splits.py` and `scar.py`.
 uv sync
 
 # train (~10 min on a Mac Studio)
-uv run python -m inpainting.train --out runs/unet_b32 --base 32 --epochs 40 --samples 2000
+uv run python -m hackathon.inpainting.train --out runs/unet_b32 --base 32 --epochs 40 --samples 2000
 
 # calibrate the uncertainty on val, then predict test
-uv run python -m inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/val/manifest.csv --out runs/unet_b32/pred_val --calibrate
-uv run python -m inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/test/manifest.csv --out runs/unet_b32/pred_test
+uv run python -m hackathon.inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/val/manifest.csv --out runs/unet_b32/pred_val --calibrate
+uv run python -m hackathon.inpainting.predict --ckpt runs/unet_b32/best.pt --manifest data/scarred/test/manifest.csv --out runs/unet_b32/pred_test
 
 # score with the official script
 uv run python evaluate.py --manifest data/scarred/test/manifest.csv --recon runs/unet_b32/pred_test/recon --uncertainty runs/unet_b32/pred_test/std
@@ -128,6 +129,6 @@ Useful options: `--base` (model size: 16 = 2 M, 32 = 7.85 M, 48 = 17.7 M, 64 = 3
 
 1. Re-check the distance-based calibration on `unet_b32`; if needed, calibrate on the damage shape
    (e.g. size of the hole each pixel belongs to) rather than distance alone.
-2. Diffusion model aimed at large holes (`torn`, `aborted_scan`), with several samples per image
-   to estimate the uncertainty.
+2. ~~Diffusion model aimed at large holes (`torn`, `aborted_scan`), with several samples per image
+   to estimate the uncertainty.~~ Done: see [DIFFUSION-14.6m.md](DIFFUSION-14.6m.md) (+4.75 dB PSNR on test).
 3. Choose which lines to scan in the next frame from the uncertainty and the previous frames.

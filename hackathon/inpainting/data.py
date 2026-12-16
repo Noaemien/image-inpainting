@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]          # repository root (hackathon/inpainting/data.py)
 sys.path.insert(0, str(ROOT))
 from scar import RECIPES, make_mask, random_specs, read_image  # noqa: E402
 
