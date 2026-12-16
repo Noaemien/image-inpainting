@@ -461,7 +461,7 @@ class ModelManager:
                 model = DiffUNet(**arch)
                 model.load_state_dict(sd, strict=True)
                 kind = "diffusion"
-                extra = {"arch": arch}
+                extra = {"arch": arch, "sd_eps": float(ckpt.get("sd_eps", 1e-3))}
             else:
                 down_idx = set()
                 for k in sd.keys():
@@ -533,13 +533,14 @@ def model_run_events(manager, img, valid, like_raw, gt_raw, mask, vmax, params):
         }, arrays
         return
 
-    n = max(1, min(int(params.get("n_samples", 8)), MAX_SAMPLES))
+    n = max(1, min(int(params.get("n_samples", 16)), MAX_SAMPLES))
     steps = max(1, min(int(params.get("steps", 25)), MAX_STEPS))
     eta = max(0.0, min(float(params.get("eta", 0.0)), 1.0))
-    recon_mode = str(params.get("recon", "mean"))
+    recon_mode = str(params.get("recon", "median"))
     if recon_mode not in ("mean", "median", "sample"):
-        recon_mode = "mean"
+        recon_mode = "median"
     seed = int(params.get("seed", 0))
+    sd_eps = float(model_info.get("sd_eps", 1e-3))
     draws = []
     for k in range(n):
         if manager.cancel_event.is_set():
@@ -547,7 +548,7 @@ def model_run_events(manager, img, valid, like_raw, gt_raw, mask, vmax, params):
             return
         t0 = time.perf_counter()
         draw = diffusion_sample(
-            model, img, valid, n=1, steps=steps, eta=eta, batch=1, seed=seed + k
+            model, img, valid, n=1, steps=steps, eta=eta, batch=1, seed=seed + k, sd_eps=sd_eps
         )[0].numpy()
         draws.append(draw)
         stack = np.stack(draws)
@@ -876,7 +877,7 @@ def make_handler(manager):
                     "splits": splits,
                     "model": manager.model_info,
                     "defaults": {
-                        "n_samples": 8, "steps": 25, "eta": 0.0, "recon": "mean", "seed": 0,
+                        "n_samples": 16, "steps": 25, "eta": 0.0, "recon": "median", "seed": 0,
                     },
                     "root": str(ROOT),
                 })

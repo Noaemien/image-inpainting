@@ -93,13 +93,16 @@ def clean_paths(split: str, manifest=ROOT / "data" / "split_manifest.csv") -> li
 
 
 class RandomDamageDataset(Dataset):
-    """Clean images + fresh random damage at every draw: (input, valid, target)."""
+    """Clean images + fresh random damage at every draw: (input, valid, target[, mu, sd])."""
 
-    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0):
+    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0,
+                 return_stats=False, sd_eps=0.02):
         self.images = [normalise(read_image(p))[0] for p in paths]
         self.crop = crop
         self.n = samples_per_epoch
         self.rng = np.random.default_rng(seed)
+        self.return_stats = return_stats
+        self.sd_eps = sd_eps
 
     def __len__(self):
         return self.n
@@ -112,13 +115,26 @@ class RandomDamageDataset(Dataset):
         if rng.random() < 0.5:
             img = img[::-1, :]
         mask = sample_mask(img.shape, rng)          # damage made on the full frame, then cropped
+        valid_full = (~mask).astype(np.float32)
+        if self.return_stats:
+            n = float(valid_full.sum())
+            if n < 16:
+                mu, sd = 0.5, 0.25
+            else:
+                mu = float((img * valid_full).sum() / n)
+                var = float((((img - mu) * valid_full) ** 2).sum() / n)
+                sd = max(float(np.sqrt(var)), self.sd_eps)
         H, W = img.shape
         c = self.crop
         y, x = int(rng.integers(0, H - c + 1)), int(rng.integers(0, W - c + 1))
         img = np.ascontiguousarray(img[y:y + c, x:x + c])
-        valid = (~mask[y:y + c, x:x + c]).astype(np.float32)
-        return (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
-                torch.from_numpy(img)[None])
+        valid = np.ascontiguousarray(valid_full[y:y + c, x:x + c])
+        out = (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
+               torch.from_numpy(img)[None])
+        if self.return_stats:
+            return (*out, torch.tensor([mu], dtype=torch.float32),
+                    torch.tensor([sd], dtype=torch.float32))
+        return out
 
 
 def _seed_worker(worker_id):

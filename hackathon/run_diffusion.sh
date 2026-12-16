@@ -20,7 +20,8 @@ BASE=${BASE:-32}
 WORKERS=${WORKERS:-4}
 VAL_LIMIT=${VAL_LIMIT:-32}
 N_SAMPLES=${N_SAMPLES:-16}
-STEPS=${STEPS:-50}
+STEPS=${STEPS:-25}
+RECON=${RECON:-median}
 CAL_MODE=${CAL_MODE:-distance}
 SKIP_TRAIN=${SKIP_TRAIN:-0}
 LIMIT=${LIMIT:-0}            # >0: only the first N val/test images (quick tests)
@@ -51,12 +52,12 @@ fi
 
 echo "=== 2/4 calibration on val  ($(date))"
 $PY -m hackathon.inpainting.predict_diffusion --ckpt "$OUT/best.pt" --manifest data/scarred/val/manifest.csv \
-    --out "$OUT/pred_val" --n-samples "$N_SAMPLES" --steps "$STEPS" --limit "$LIMIT" \
+    --out "$OUT/pred_val" --n-samples "$N_SAMPLES" --steps "$STEPS" --recon "$RECON" --limit "$LIMIT" \
     --calibrate --calibration-mode "$CAL_MODE"
 
 echo "=== 3/4 prediction on test  ($(date))"
 $PY -m hackathon.inpainting.predict_diffusion --ckpt "$OUT/best.pt" --manifest data/scarred/test/manifest.csv \
-    --out "$OUT/pred_test" --n-samples "$N_SAMPLES" --steps "$STEPS" --limit "$LIMIT"
+    --out "$OUT/pred_test" --n-samples "$N_SAMPLES" --steps "$STEPS" --recon "$RECON" --limit "$LIMIT"
 
 echo "=== 4/4 evaluation  ($(date))"
 $PY evaluate.py --manifest data/scarred/test/manifest.csv --recon "$OUT/pred_test/recon" \

@@ -118,7 +118,7 @@ def alpha_sigma(t):
     return torch.cos(t * math.pi / 2), torch.sin(t * math.pi / 2)
 
 
-def standardise(img, valid, eps=1e-3, min_pixels=16):
+def standardise(img, valid, eps=0.02, min_pixels=16):
     """Mean and std of the measured pixels of each image. img, valid: (B,1,H,W) in [0,1].
     Returns mu, sd of shape (B,1,1,1). Images with almost nothing measured use 0.5 and 0.25."""
     n = valid.sum((1, 2, 3), keepdim=True)
@@ -131,9 +131,14 @@ def standardise(img, valid, eps=1e-3, min_pixels=16):
     return mu, sd
 
 
-def diffusion_loss(model, img, valid, target):
-    """v-prediction MSE on the missing pixels. img = image * valid, all (B,1,H,W) in [0,1]."""
-    mu, sd = standardise(img, valid)
+def diffusion_loss(model, img, valid, target, mu=None, sd=None, sd_eps=0.02):
+    """v-prediction MSE on the missing pixels. img = image * valid, all (B,1,H,W) in [0,1].
+    If full-frame mu/sd are provided, uses them directly to match inference standardisation."""
+    if mu is not None and sd is not None:
+        mu = mu.view(-1, 1, 1, 1)
+        sd = sd.view(-1, 1, 1, 1)
+    else:
+        mu, sd = standardise(img, valid, eps=sd_eps)
     x0 = (target - mu) / sd
     known = (img - mu) / sd * valid
     cond = torch.cat([known, valid], 1)
@@ -148,7 +153,7 @@ def diffusion_loss(model, img, valid, target):
 
 
 @torch.no_grad()
-def sample(model, img, valid, n=8, steps=25, eta=0.0, batch=16, multiple=16, seed=None):
+def sample(model, img, valid, n=16, steps=25, eta=0.0, batch=16, multiple=16, seed=None, sd_eps=0.02):
     """Draw n reconstructions of one image with DDIM (eta=0: deterministic, eta=1: DDPM-like).
     img, valid: (H,W) arrays/tensors in [0,1] model space (img may hold anything on missing pixels).
     Returns (n,H,W) float CPU tensor in model space; measured pixels are copied as is."""
@@ -159,7 +164,7 @@ def sample(model, img, valid, n=8, steps=25, eta=0.0, batch=16, multiple=16, see
     ph, pw = (-H) % multiple, (-W) % multiple
     x = F.pad(torch.stack([img * valid, valid])[None], (0, pw, 0, ph), mode="reflect").to(device)
     img_p, valid_p = x[:, :1], x[:, 1:]
-    mu, sd = standardise(img_p, valid_p)
+    mu, sd = standardise(img_p, valid_p, eps=sd_eps)
     known = (img_p - mu) / sd * valid_p
     cond = torch.cat([known, valid_p], 1)
     gen = torch.Generator().manual_seed(seed) if seed is not None else None
@@ -190,10 +195,10 @@ def sample(model, img, valid, n=8, steps=25, eta=0.0, batch=16, multiple=16, see
 
 
 @torch.no_grad()
-def predict(model, img, valid, n=8, steps=25, eta=0.0, batch=16, seed=None, recon="mean"):
+def predict(model, img, valid, n=16, steps=25, eta=0.0, batch=16, seed=None, recon="median", sd_eps=0.02):
     """Reconstruction and per-pixel std from n samples, as (H,W) CPU tensors in model space.
-    recon: 'mean' (best PSNR/SSIM), 'median', or 'sample' (the first draw: sharpest texture)."""
-    xs = sample(model, img, valid, n=n, steps=steps, eta=eta, batch=batch, seed=seed)
+    recon: 'median' (best overall PSNR/SSIM/specE), 'mean' (slightly higher uncR), or 'sample' (sharpest texture)."""
+    xs = sample(model, img, valid, n=n, steps=steps, eta=eta, batch=batch, seed=seed, sd_eps=sd_eps)
     valid = torch.as_tensor(valid, dtype=torch.float32)
     if recon == "mean":
         rec = xs.mean(0)

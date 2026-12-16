@@ -27,13 +27,13 @@ from .train import load_val
 
 
 @torch.no_grad()
-def validate(model, val, n, steps):
+def validate(model, val, n, steps, sd_eps=0.02):
     mses, nlls = [], []
     for i, (scarred, valid, clean) in enumerate(val):
         miss = torch.from_numpy(1 - valid).bool()
         if not miss.any():
             continue
-        recon, std = predict(model, scarred, valid, n=n, steps=steps, seed=i)
+        recon, std = predict(model, scarred, valid, n=n, steps=steps, seed=i, recon="mean", sd_eps=sd_eps)
         err = (recon - torch.from_numpy(clean))[miss]
         s = std[miss].clamp(min=1e-6)
         mses.append(float((err ** 2).mean()))
@@ -55,6 +55,7 @@ def main(argv=None):
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--dropout", type=float, default=0.0)
     ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of the weights")
+    ap.add_argument("--sd-eps", type=float, default=0.02, help="std floor for full-image standardisation")
     ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
     ap.add_argument("--val-manifest", default=str(ROOT / "data/scarred/val/manifest.csv"))
     ap.add_argument("--val-limit", type=int, default=32, help="val images sampled per validation (0 = all)")
@@ -71,7 +72,8 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps(vars(a), indent=2))
 
-    train_ds = RandomDamageDataset(clean_paths("train"), crop=a.crop, samples_per_epoch=a.samples, seed=a.seed)
+    train_ds = RandomDamageDataset(clean_paths("train"), crop=a.crop, samples_per_epoch=a.samples,
+                                   seed=a.seed, return_stats=True, sd_eps=a.sd_eps)
     loader = torch.utils.data.DataLoader(train_ds, batch_size=a.batch, num_workers=a.workers,
                                          worker_init_fn=_seed_worker if a.workers else None,
                                          persistent_workers=a.workers > 0, drop_last=True)
@@ -94,9 +96,10 @@ def main(argv=None):
         for epoch in range(1, a.epochs + 1):
             t0, losses = time.time(), []
             model.train()
-            for inp, valid, target in loader:
+            for inp, valid, target, mu, sd in loader:
                 inp, valid, target = inp.to(device), valid.to(device), target.to(device)
-                loss = diffusion_loss(model, inp, valid, target)
+                mu, sd = mu.to(device), sd.to(device)
+                loss = diffusion_loss(model, inp, valid, target, mu=mu, sd=sd, sd_eps=a.sd_eps)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -105,11 +108,12 @@ def main(argv=None):
                 ema.update(model)
                 losses.append(loss.item())
 
-            ckpt = {"model": ema.model.state_dict(), "arch": arch, "epoch": epoch, "kind": "diffusion"}
+            ckpt = {"model": ema.model.state_dict(), "arch": arch, "epoch": epoch,
+                    "kind": "diffusion", "sd_eps": a.sd_eps}
             v = {"val_mse": float("nan"), "val_psnr": float("nan"), "val_nll": float("nan")}
             flag = ""
             if epoch % a.val_every == 0 or epoch == a.epochs:
-                v = validate(ema.model, val, a.val_samples, a.val_steps)
+                v = validate(ema.model, val, a.val_samples, a.val_steps, sd_eps=a.sd_eps)
                 ckpt.update(v)
                 if v["val_mse"] < best:
                     best = v["val_mse"]

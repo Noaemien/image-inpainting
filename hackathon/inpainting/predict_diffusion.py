@@ -37,6 +37,7 @@ def load_model(ckpt_path, device="auto"):
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     model = DiffUNet(**ckpt["arch"])
     model.load_state_dict(ckpt["model"])
+    model.sd_eps = float(ckpt.get("sd_eps", 1e-3))
     return model.to(pick_device(device)).eval()
 
 
@@ -46,12 +47,12 @@ def main(argv=None):
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--n-samples", type=int, default=16, help="draws per image")
-    ap.add_argument("--steps", type=int, default=50, help="DDIM sampling steps")
+    ap.add_argument("--steps", type=int, default=25, help="DDIM sampling steps")
     ap.add_argument("--eta", type=float, default=0.0, help="0 = deterministic DDIM, 1 = DDPM-like noise")
     ap.add_argument("--batch", type=int, default=16, help="draws run together on the device")
-    ap.add_argument("--recon", choices=["mean", "median", "sample"], default="mean",
-                    help="what to write as reconstruction: mean of the draws (best PSNR/SSIM), "
-                         "median, or one draw (sharpest texture)")
+    ap.add_argument("--recon", choices=["mean", "median", "sample"], default="median",
+                    help="what to write as reconstruction: median of the draws (best overall PSNR/SSIM/specE), "
+                         "mean (slightly higher uncR), or one draw (sharpest texture)")
     ap.add_argument("--calibrate", action="store_true",
                     help="fit the std scale factor on this manifest (needs ground truth) and save it")
     ap.add_argument("--calibration", help="calibration.json (default: next to the checkpoint)")
@@ -86,7 +87,8 @@ def main(argv=None):
         img, vmax = normalise(raw)
         missing = read_mask(r["mask_path"])
         recon, std = predict(model, img, (~missing).astype(np.float32), n=a.n_samples, steps=a.steps,
-                             eta=a.eta, batch=a.batch, seed=i, recon=a.recon)
+                             eta=a.eta, batch=a.batch, seed=i, recon=a.recon,
+                             sd_eps=getattr(model, "sd_eps", 1e-3))
         recon, std = recon.numpy(), std.numpy()
 
         if a.calibrate and missing.any():
