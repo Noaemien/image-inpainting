@@ -18,8 +18,50 @@ Scores from `evaluate.py` on the 736 test images, missing pixels only.
 | `inpainting/data.py` | image loading and random damage on the fly (shared by both models) |
 | `inpainting/model.py`, `train.py`, `predict.py` | probabilistic U-Net, its training and prediction + uncertainty calibration |
 | `inpainting/diffusion.py`, `train_diffusion.py`, `predict_diffusion.py` | diffusion model, its training and prediction (draws → mean + std) |
+| `inpainting/augment.py` | data augmentation (`--aug` in both trainings), see below |
+| `inpainting/make_augmented_dataset.py` | writes an augmented copy of the train split to disk |
 | `run_diffusion.sh` | full unattended diffusion run: train → calibrate → predict test → evaluate |
 
 Run every command from the repository root, e.g.
 `uv run python -m hackathon.inpainting.train_diffusion --out runs/diffusion`.
 Outputs go to `runs/` (ignored by git).
+
+## Data augmentation
+
+Off by default. `--aug` in `train.py` / `train_diffusion.py` (or `TRAIN_ARGS="--aug"` for
+`run_diffusion.sh`) augments each clean image before the random damage is added:
+
+| Transform | Default | Why it is plausible for a raster scan |
+|---|---|---|
+| horizontal flip | 50 % | same as scanning right-to-left; lines stay lines |
+| vertical flip | 50 % | lines in reverse order; cells have no "up" |
+| small rotation + mild zoom | 50 % of draws, ±10°, ×0.85–1.2 | cells have any orientation; kept small so scan streaks stay nearly horizontal and the pixel noise is barely smoothed |
+| random crop | always | a part of an image is still a realistic image |
+
+The damage mask is drawn afterwards and never rotated: missing lines stay along the scan.
+
+Left out on purpose, after measuring the training images:
+
+- **quarter turns:** the images are anisotropic. From one line to the next they vary ~1.9×
+  more than within a line (drift, line jumps, streaks along the fast axis), so a 90° turn
+  creates vertical streaks that never occur on the instrument, and reconstructing missing
+  lines relies on exactly that line-to-line behaviour.
+- **contrast / brightness:** every image is already stretched to the full [0, 1] range, so a
+  gain only saturates pixels (13 % on average) and adds nothing.
+
+Settings: `--aug-angle`, `--aug-zoom MIN MAX`, `--aug-affine` (share of rotated/zoomed draws).
+
+### Augmented dataset on disk
+
+```
+python -m hackathon.inpainting.make_augmented_dataset --copies 4 --include-original
+```
+
+writes `data/augmented/train/` (ignored by git): each clean training image plus 4 augmented
+copies with the same size, bit depth and file type as the source, and a `manifest.csv` with the
+source image and the transform of each copy (flips, angle, zoom, centre). Same `--seed` = same
+dataset. With the full-size output (`--size same`) the zoom is never below 1 and a rotation
+needs some zoom-in to avoid empty corners (×1.14 median); `--size 128x128` gives crops instead.
+The images can then be damaged with the starter kit, e.g.
+`python scar.py data/augmented/train data/augmented_scarred/train --recipe afm_scan`.
+Only augment the train split: augmented val/test images would no longer measure real data.

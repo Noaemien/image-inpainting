@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .augment import add_aug_args, aug_from_args
 from .data import ROOT, RandomDamageDataset, _seed_worker, clean_paths
 from .diffusion import EMA, DiffUNet, diffusion_loss, predict
 from .model import pick_device
@@ -63,6 +64,7 @@ def main(argv=None):
     ap.add_argument("--val-steps", type=int, default=20, help="sampling steps during validation")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="auto", help="auto (cuda > mps > cpu), cuda, mps or cpu")
+    add_aug_args(ap)
     a = ap.parse_args(argv)
 
     torch.manual_seed(a.seed)
@@ -71,7 +73,8 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps(vars(a), indent=2))
 
-    train_ds = RandomDamageDataset(clean_paths("train"), crop=a.crop, samples_per_epoch=a.samples, seed=a.seed)
+    train_ds = RandomDamageDataset(clean_paths("train"), crop=a.crop, samples_per_epoch=a.samples, seed=a.seed,
+                                   aug=aug_from_args(a))
     loader = torch.utils.data.DataLoader(train_ds, batch_size=a.batch, num_workers=a.workers,
                                          worker_init_fn=_seed_worker if a.workers else None,
                                          persistent_workers=a.workers > 0, drop_last=True)

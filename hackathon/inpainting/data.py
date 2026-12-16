@@ -95,11 +95,13 @@ def clean_paths(split: str, manifest=ROOT / "data" / "split_manifest.csv") -> li
 class RandomDamageDataset(Dataset):
     """Clean images + fresh random damage at every draw: (input, valid, target)."""
 
-    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0):
+    def __init__(self, paths, crop=128, samples_per_epoch=1000, seed=0, aug=None):
+        """aug: None = flips + crop only (as before), or an augment.AugConfig (rotation, zoom...)."""
         self.images = [normalise(read_image(p))[0] for p in paths]
         self.crop = crop
         self.n = samples_per_epoch
         self.rng = np.random.default_rng(seed)
+        self.aug = aug
 
     def __len__(self):
         return self.n
@@ -107,6 +109,8 @@ class RandomDamageDataset(Dataset):
     def __getitem__(self, _):
         rng = self.rng
         img = self.images[int(rng.integers(len(self.images)))]
+        if self.aug is not None:
+            return self._augmented(img, rng)
         if rng.random() < 0.5:
             img = img[:, ::-1]
         if rng.random() < 0.5:
@@ -116,6 +120,19 @@ class RandomDamageDataset(Dataset):
         c = self.crop
         y, x = int(rng.integers(0, H - c + 1)), int(rng.integers(0, W - c + 1))
         img = np.ascontiguousarray(img[y:y + c, x:x + c])
+        valid = (~mask[y:y + c, x:x + c]).astype(np.float32)
+        return (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
+                torch.from_numpy(img)[None])
+
+    def _augmented(self, full, rng):
+        from .augment import augment
+        c = self.crop
+        img = augment(full, c, rng, self.aug)
+        # damage drawn on a frame the size of the original image (same statistics as the
+        # val/test damage), never rotated: lines stay in the scan direction
+        H, W = full.shape
+        mask = sample_mask((H, W), rng)
+        y, x = int(rng.integers(0, H - c + 1)), int(rng.integers(0, W - c + 1))
         valid = (~mask[y:y + c, x:x + c]).astype(np.float32)
         return (torch.from_numpy(img * valid)[None], torch.from_numpy(valid)[None],
                 torch.from_numpy(img)[None])

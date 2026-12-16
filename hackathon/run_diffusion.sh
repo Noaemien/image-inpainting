@@ -3,6 +3,7 @@
 #  Full diffusion run, unattended: train -> calibrate on val -> predict test -> evaluate.
 #    bash hackathon/run_diffusion.sh                 # defaults below
 #    EPOCHS=300 OUT=runs/diff_b48 BASE=48 bash hackathon/run_diffusion.sh
+#    OUT=runs/diffusion_aug TRAIN_ARGS="--aug" bash hackathon/run_diffusion.sh     # with augmentation
 #  Everything is logged to $OUT/run.log. Stops at the first error.
 #  SKIP_TRAIN=1 reuses $OUT/best.pt and only runs calibration, test prediction and evaluation.
 #  Refuses to start without a GPU, CUDA or Apple MPS (set ALLOW_CPU=1 to force it).
@@ -24,6 +25,7 @@ STEPS=${STEPS:-50}
 CAL_MODE=${CAL_MODE:-distance}
 SKIP_TRAIN=${SKIP_TRAIN:-0}
 LIMIT=${LIMIT:-0}            # >0: only the first N val/test images (quick tests)
+TRAIN_ARGS=${TRAIN_ARGS:-}   # extra training options, e.g. TRAIN_ARGS="--aug" (augmentation)
 
 mkdir -p "$OUT"
 # no terminal input: once the SSH session closes, an inherited stdin is a dead descriptor
@@ -46,7 +48,7 @@ if [ "$SKIP_TRAIN" = "1" ]; then
 else
     echo "=== 1/4 training  ($(date))"
     $PY -m hackathon.inpainting.train_diffusion --out "$OUT" --epochs "$EPOCHS" --samples "$SAMPLES" \
-        --batch "$BATCH" --base "$BASE" --workers "$WORKERS" --val-limit "$VAL_LIMIT"
+        --batch "$BATCH" --base "$BASE" --workers "$WORKERS" --val-limit "$VAL_LIMIT" $TRAIN_ARGS
 fi
 
 echo "=== 2/4 calibration on val  ($(date))"
