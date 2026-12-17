@@ -29,6 +29,7 @@ on large holes (`torn`, `aborted_scan`), see [BASELINES.md](BASELINES.md).
 | `run_diffusion.sh` | full unattended diffusion run: train → calibrate → predict test → evaluate |
 | `inpainting/baselines.py` | inpainting without learning (interpolation, nearest, biharmonic), see [BASELINES.md](BASELINES.md) |
 | `inpainting/hybrid.py` | blend of the diffusion model and the biharmonic fill by distance to the measured pixels (best so far) |
+| `inpainting/next_frame.py` | challenge 1.3: which rows to scan in the next frame of a time-lapse, see [NEXT-FRAME.md](NEXT-FRAME.md) |
 | `inpainting/sweep_lines.py` | how few scan lines are enough: quality against the share of rows scanned, see below |
 
 Run every command from the repository root, e.g.
@@ -64,6 +65,16 @@ damage: the coverage curve shows whether it still holds with far fewer rows.
 the diffusion model still reconstructs the missing pixels at 39.6 dB / SSIM 0.979 with a calibrated
 uncertainty. It beats linear interpolation down to 1 row in 8–12 (+1 dB on rows, +2–3 dB on sparse
 pixels), and evenly spaced rows beat random rows at every level.
+
+## Which rows to scan in the next frame (challenge 1.3)
+
+`next_frame.py` simulates a live scan of whole time-lapse sessions with 1 row in 8 or 16 per frame,
+each frame rebuilt from its own rows and the previous reconstruction. **Result**
+([NEXT-FRAME.md](NEXT-FRAME.md)): scanning evenly spaced rows shifted by one row each frame is the
+best policy (+1.3 to +1.7 dB over fixed rows); reusing the previous frame only where a local trust map
+confirms it adds up to +0.8 dB when rows are scarce, while copying it blindly loses 2 to 6 dB. Test
+session: 42.6 dB at 1 row in 8, 40.2 dB at 1 in 16. Targeting the rows with the largest change does not
+beat evenly spread rows on average but protects the worst frames.
 
 ## Data augmentation
 
