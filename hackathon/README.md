@@ -17,6 +17,20 @@ changed the code (stabilised training), the length (200 epochs) and the sampling
 so its gain is not due to augmentation alone. The biharmonic baseline is close overall and better
 on large holes (`torn`, `aborted_scan`), see [BASELINES.md](BASELINES.md).
 
+## Figures for the presentation
+
+Made by `python -m hackathon.inpainting.make_figures` from the saved test predictions (no model run).
+Examples are representative: the image at the median hybrid PSNR of its damage type.
+
+| Figure | Shows |
+|---|---|
+| [`figures/examples.png`](figures/examples.png) | clean, damaged, hybrid reconstruction, predicted uncertainty and true error for 4 damage types |
+| [`figures/large_holes.png`](figures/large_holes.png) | interpolation, biharmonic, diffusion and hybrid side by side on large holes |
+| [`figures/psnr_by_damage.png`](figures/psnr_by_damage.png) | PSNR per damage type and method |
+| [`figures/calibration.png`](figures/calibration.png) | promised against observed coverage of the uncertainty (diffusion, hybrid) |
+| [`sweep_lines.png`](sweep_lines.png) | quality against the share of rows scanned |
+| [`next_frame.png`](next_frame.png) | next-frame row selection on the test time-lapse, frame by frame |
+
 ## Layout
 
 | Path | Content |
@@ -29,6 +43,7 @@ on large holes (`torn`, `aborted_scan`), see [BASELINES.md](BASELINES.md).
 | `run_diffusion.sh` | full unattended diffusion run: train → calibrate → predict test → evaluate |
 | `inpainting/baselines.py` | inpainting without learning (interpolation, nearest, biharmonic), see [BASELINES.md](BASELINES.md) |
 | `inpainting/hybrid.py` | blend of the diffusion model and the biharmonic fill by distance to the measured pixels (best so far) |
+| `inpainting/make_figures.py` | the presentation figures in `figures/` |
 | `inpainting/next_frame.py` | challenge 1.3: which rows to scan in the next frame of a time-lapse, see [NEXT-FRAME.md](NEXT-FRAME.md) |
 | `inpainting/sweep_lines.py` | how few scan lines are enough: quality against the share of rows scanned, see below |
 
