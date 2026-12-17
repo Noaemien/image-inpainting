@@ -48,6 +48,7 @@ if [ "$SKIP_TRAIN" = "1" ]; then
     echo "=== 1/4 training skipped: using $OUT/best.pt"
 else
     echo "=== 1/4 training  ($(date))"
+    echo "args: --epochs $EPOCHS --samples $SAMPLES --batch $BATCH --base $BASE --workers $WORKERS --val-limit $VAL_LIMIT $TRAIN_ARGS"
     $PY -m hackathon.inpainting.train_diffusion --out "$OUT" --epochs "$EPOCHS" --samples "$SAMPLES" \
         --batch "$BATCH" --base "$BASE" --workers "$WORKERS" --val-limit "$VAL_LIMIT" $TRAIN_ARGS
 fi
