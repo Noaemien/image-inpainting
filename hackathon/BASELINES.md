@@ -60,11 +60,67 @@ against 0.50).
 - **What only the models give is the uncertainty**: the baselines give no confidence map. The diffusion
   std is calibrated (coverage 0.893) and is largest exactly in these large holes.
 
+## Hybrid: diffusion + biharmonic (best so far)
+
+Script: [`inpainting/hybrid.py`](inpainting/hybrid.py). Diffusion near the measured pixels,
+blended with the biharmonic fill further inside the holes:
+
+    reconstruction = (1 − w) × diffusion + w × biharmonic,   w = clip(d / width, 0, max_w)
+
+with `d` the distance (px) to the nearest measured pixel. The blend is **chosen on the val set only**
+(grid search on mean PSNR): `start 0, width 16, max weight 0.5`, i.e. the biharmonic share grows from
+0 at the border to 50 % from 8 px inside a hole. The diffusion std is kept and rescaled by one
+factor fitted on val (1.003: no change needed). Then applied once to the test set.
+
+```bash
+python -m hackathon.inpainting.baselines --manifest data/scarred/val/manifest.csv --out runs/baselines_val --methods biharmonic
+python -m hackathon.inpainting.hybrid \
+    --val-manifest data/scarred/val/manifest.csv --val-diff runs/diffusion_aug/pred_val \
+    --val-bih runs/baselines_val/biharmonic/recon \
+    --test-manifest data/scarred/test/manifest.csv --test-diff runs/diffusion_aug/pred_test \
+    --test-bih runs/baselines/biharmonic/recon --out runs/hybrid
+python evaluate.py --manifest data/scarred/test/manifest.csv --recon runs/hybrid/recon --uncertainty runs/hybrid/std
+```
+
+Test set, missing pixels:
+
+| Metric | biharmonic | Diffusion + aug | **Hybrid** |
+|---|---|---|---|
+| PSNR | 40.14 dB | 40.37 dB | **41.00 dB** |
+| SSIM | 0.952 | 0.949 | **0.962** |
+| Pearson | 0.972 | 0.962 | **0.974** |
+| NRMSE | 0.0144 | 0.0165 | **0.0140** |
+| gradient correlation | 0.741 | 0.744 | **0.758** |
+| distribution distance | **0.0032** | 0.0052 | 0.0037 |
+| spectrum error | 0.108 | **0.101** | 0.102 |
+| uncertainty vs error | – | **0.582** | 0.564 |
+| coverage 90 % | – | 0.893 | **0.908** |
+
+| Damage | biharmonic | Diffusion + aug | **Hybrid** | SSIM diff. → hybrid |
+|---|---|---|---|---|
+| `aborted_scan` | **33.22** | 29.94 | 33.05 | 0.723 → **0.805** |
+| `torn` | **34.86** | 32.63 | 34.47 | 0.908 → **0.930** |
+| `structured_lines` | 41.07 | **43.71** | 43.65 | 0.992 → 0.992 |
+| `undersampled_4x` | 40.95 | **42.69** | **42.69** | 0.989 → 0.989 |
+| `pixel_dropouts` | 44.95 | **46.08** | **46.08** | 0.998 → 0.998 |
+| `afm_scan` | 43.27 | **44.20** | **44.20** | 0.997 → 0.997 |
+| `detector_dust` | 42.35 | 43.08 | **43.26** | 0.988 → 0.988 |
+| `undersampled_2x` | 40.46 | 40.59 | **40.61** | 0.995 → 0.995 |
+
+- **Best of both**: the hybrid keeps the diffusion scores on thin damage (the holes are too narrow
+  for the biharmonic share to grow) and recovers almost all of the biharmonic gain on large holes
+  (+3.1 dB on `aborted_scan`, +1.8 dB on `torn` over the diffusion model).
+- **+0.63 dB over the diffusion model overall**, the best on 6 of 9 metrics, and the best SSIM on
+  large holes of all methods (0.805 on `aborted_scan`).
+- **The uncertainty stays calibrated** (coverage 0.908) with the diffusion std unchanged.
+- Costs only a biharmonic fill per image (about 0.7 s on CPU), no training.
+- On val the gain was smaller (+0.1 dB over the diffusion model, which already did better there
+  relative to biharmonic: 37.34 against 36.19 dB). The blend was fixed on val before looking at the
+  test, so the test score is fair, but the size of the gain may vary with the images.
+
 ## Next steps
 
-1. **Hybrid**: use biharmonic far from measured pixels and the diffusion model near them (blend by
-   distance to the nearest measured pixel); quick to test with the saved reconstructions.
-2. **Residual diffusion**: start from the biharmonic fill and let the model only add the missing
+1. **Residual diffusion**: start from the biharmonic fill and let the model only add the missing
    detail, so it keeps the smooth level of large holes.
-3. Train with more large-hole and cut-off damage, and on larger crops than 128x128 (an
+2. Train with more large-hole and cut-off damage, and on larger crops than 128x128 (an
    `aborted_scan` hole is often taller than a training crop).
