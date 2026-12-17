@@ -4,6 +4,8 @@
 #    bash hackathon/run_diffusion.sh                 # defaults below
 #    EPOCHS=300 OUT=runs/diff_b48 BASE=48 bash hackathon/run_diffusion.sh
 #    OUT=runs/diffusion_aug TRAIN_ARGS="--aug" bash hackathon/run_diffusion.sh     # with augmentation
+#    # 500-epoch cosine-annealed run (40.96 dB, diffusion_aug_cos500):
+#    OUT=runs/diffusion_aug_cos500 EPOCHS=500 TRAIN_ARGS="--aug --sched cosine --lr 2e-4 --lr-min 1e-5 --warmup 500 --save-every 100" bash hackathon/run_diffusion.sh
 #  Everything is logged to $OUT/run.log. Stops at the first error.
 #  SKIP_TRAIN=1 reuses $OUT/best.pt and only runs calibration, test prediction and evaluation.
 #  Refuses to start without a GPU, CUDA or Apple MPS (set ALLOW_CPU=1 to force it).
