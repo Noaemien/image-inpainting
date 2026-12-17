@@ -1150,11 +1150,12 @@ function showItemMeta() {
 // ===========================================================================
 function showModelInfo(m) {
   const box = $("modelMeta");
-  const kind = m.kind === "diffusion" ? "conditional diffusion" : "probabilistic U-Net";
+  const isDiff = m.kind === "diffusion" || m.kind === "diffusion_seq";
+  const kind = m.kind === "diffusion_seq" ? "temporal diffusion" : (m.kind === "diffusion" ? "conditional diffusion" : "probabilistic U-Net");
   const paramsM = (m.params / 1e6).toFixed(2);
   const arch = m.arch || {};
   let archTxt = "";
-  if (m.kind === "diffusion") archTxt = `base ${arch.base} · depth ${arch.depth} · ${arch.cond_ch} cond ch`;
+  if (isDiff) archTxt = `base ${arch.base} · depth ${arch.depth} · ${arch.cond_ch} cond ch`;
   else archTxt = `base ${arch.base} · depth ${arch.depth} · in_ch ${arch.in_ch}`;
   box.innerHTML =
     `<div><span class="ok">${kind}</span> · <span class="hi">${escapeHtml(m.source)}</span></div>` +
@@ -1164,7 +1165,7 @@ function showModelInfo(m) {
 
 function updateModelControls() {
   const info = state.modelInfo;
-  $("diffOpts").style.display = (info && info.kind === "diffusion") ? "flex" : "none";
+  $("diffOpts").style.display = (info && (info.kind === "diffusion" || info.kind === "diffusion_seq")) ? "flex" : "none";
   $("unetNote").style.display = (info && info.kind === "unet") ? "block" : "none";
   syncRunButtons();
 }

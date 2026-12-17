@@ -49,6 +49,7 @@ from hackathon.inpainting.data import (  # noqa: E402
     scarred_rows,
 )
 from hackathon.inpainting.diffusion import DiffUNet, sample as diffusion_sample  # noqa: E402
+from hackathon.inpainting.sequence import load_sequences, temporal_sample  # noqa: E402
 from hackathon.inpainting.model import ProbUNet, pick_device, predict as unet_predict  # noqa: E402
 from hackathon.inpainting.predict import (  # noqa: E402
     DIST_LABELS,
@@ -65,6 +66,21 @@ MANIFEST_PATHS = {
 PREDICTION_ROOTS = [ROOT / "runs", ROOT / "outputs" / "runs", ROOT / "outputs"]
 
 _rows_cache = {}
+_prev_map_cache = {}
+
+
+def get_prev_paths(split):
+    """Map resolved clean_path -> (prev1_path, prev2_path) within contiguous runs."""
+    if split not in _prev_map_cache:
+        mp = {}
+        for _, items in load_sequences(split, min_len=2):
+            for i in range(1, len(items)):
+                p_cur = str(items[i][1].resolve())
+                p1 = items[i - 1][1]
+                p2 = items[i - 2][1] if i >= 2 else None
+                mp[p_cur] = (p1, p2)
+        _prev_map_cache[split] = mp
+    return _prev_map_cache[split]
 
 
 # ----------------------------------------------------------------------------
@@ -448,7 +464,7 @@ class ModelManager:
             sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
             if not isinstance(sd, dict):
                 raise ValueError("Checkpoint does not contain a state dict.")
-            is_diff = isinstance(ckpt, dict) and (ckpt.get("kind") == "diffusion" or "arch" in ckpt)
+            is_diff = isinstance(ckpt, dict) and (ckpt.get("kind") in ("diffusion", "diffusion_seq") or "arch" in ckpt)
             device = pick_device(self.device_name)
             if is_diff:
                 arch_in = ckpt.get("arch") or {}
@@ -460,7 +476,7 @@ class ModelManager:
                 }
                 model = DiffUNet(**arch)
                 model.load_state_dict(sd, strict=True)
-                kind = "diffusion"
+                kind = "diffusion_seq" if (ckpt.get("kind") == "diffusion_seq" or arch["cond_ch"] == 5) else "diffusion"
                 extra = {"arch": arch, "sd_eps": float(ckpt.get("sd_eps", 1e-3))}
             else:
                 down_idx = set()
@@ -502,7 +518,7 @@ MAX_SAMPLES = 32
 MAX_STEPS = 200
 
 
-def model_run_events(manager, img, valid, like_raw, gt_raw, mask, vmax, params):
+def model_run_events(manager, img, valid, like_raw, gt_raw, mask, vmax, params, prev1=None, prev2=None):
     """Yield (event_dict, arrays_dict) for each draw; yields cancelled if stopped.
 
     `img` is the normalized damaged image (H,W); `valid` is 1 on measured pixels;
@@ -547,9 +563,15 @@ def model_run_events(manager, img, valid, like_raw, gt_raw, mask, vmax, params):
             yield {"type": "cancelled", "draw": k}, None
             return
         t0 = time.perf_counter()
-        draw = diffusion_sample(
-            model, img, valid, n=1, steps=steps, eta=eta, batch=1, seed=seed + k, sd_eps=sd_eps
-        )[0].numpy()
+        if kind == "diffusion_seq":
+            draw = temporal_sample(
+                model, img, valid, prev1=prev1, prev2=prev2, n=1, steps=steps, eta=eta,
+                batch=1, seed=seed + k, sd_eps=sd_eps
+            )[0].numpy()
+        else:
+            draw = diffusion_sample(
+                model, img, valid, n=1, steps=steps, eta=eta, batch=1, seed=seed + k, sd_eps=sd_eps
+            )[0].numpy()
         draws.append(draw)
         stack = np.stack(draws)
         if recon_mode == "sample":
@@ -658,7 +680,7 @@ def stream_infer(manager, split, idx, source, params, run=None):
         raise RuntimeError("Load a model first (or use the baseline / a saved prediction run).")
 
     kind = manager.model_info["kind"]
-    if kind == "diffusion":
+    if kind in ("diffusion", "diffusion_seq"):
         params = {
             "n_samples": max(1, min(int(params.get("n_samples", 8)), MAX_SAMPLES)),
             "steps": max(1, min(int(params.get("steps", 25)), MAX_STEPS)),
@@ -669,9 +691,18 @@ def stream_infer(manager, split, idx, source, params, run=None):
     else:
         params = {}
 
+    prev1 = prev2 = None
+    if kind == "diffusion_seq":
+        pair = get_prev_paths(split).get(str(Path(row["clean_path"]).resolve()))
+        if pair is not None:
+            p1_path, p2_path = pair
+            prev1 = normalise(read_image(p1_path))[0]
+            if p2_path is not None:
+                prev2 = normalise(read_image(p2_path))[0]
+
     last_evt = None
     last_arrays = None
-    for evt, arrays in model_run_events(manager, img, valid, raw, gt_raw, mask, vmax, params):
+    for evt, arrays in model_run_events(manager, img, valid, raw, gt_raw, mask, vmax, params, prev1=prev1, prev2=prev2):
         if evt.get("type") == "cancelled":
             yield evt
             return
