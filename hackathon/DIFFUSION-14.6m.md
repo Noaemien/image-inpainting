@@ -109,7 +109,11 @@ Whole image (reference): PSNR 46.57 dB, SSIM 0.984.
   (uncertainty vs error 0.607 → 0.582).
 - **The gain cannot be put on augmentation alone**: code, length and sampling changed too. A run with
   the same settings without `--aug` (`OUT=runs/diffusion_noaug`) is needed for a fair comparison.
-- Scores by damage type: still to be extracted from `runs/diffusion_aug/pred_test/recon/evaluation.csv`.
+- **By damage type** (PSNR run 1 → run 2): `aborted_scan` 28.93 → 29.94, `torn` 30.84 → 32.63,
+  `undersampled_2x` 40.52 → 40.59, `undersampled_4x` 42.59 → 42.69, `detector_dust` 42.62 → 43.08,
+  `structured_lines` 42.93 → 43.71, `afm_scan` 44.12 → 44.20, `pixel_dropouts` 45.92 → 46.08.
+  Every type improves, the large holes most (+1.0 and +1.8 dB). They stay the weak point: a
+  biharmonic fill without learning does better there, see [BASELINES.md](BASELINES.md).
 
 **Weights** (not in git, `runs/` is ignored): `runs/diffusion_aug/best.pt` (EMA weights with the lowest
 val MSE) and `runs/diffusion_aug/last.pt`, on the Mac Studio that ran it. Use them with

@@ -93,13 +93,12 @@ the same thresholds; the U-Net only 1 in 6 (`regular`).
   reconstructed faithfully by any method.
 - Simulated: rows are removed from complete scans. On the instrument, the time saved also depends
   on tip moves and settling between skipped rows.
-- These evenly spread masks are the most favourable case for interpolation. On large holes
-  (`torn`, `aborted_scan`, `detector_dust`) there is no neighbouring row to copy and the gap between
-  the model and interpolation should be much larger (not measured yet).
+- These masks only remove rows or scattered pixels. On large holes the comparison turns the other
+  way: a smooth biharmonic fill beats the diffusion model on `torn` and `aborted_scan`, see
+  [BASELINES.md](BASELINES.md).
 
 ## Next steps
 
 1. Train with sparser masks (down to 1 row in 16) to keep the lead at very low sampling.
-2. Score the interpolation on the official damage of the test set, for the large-hole comparison.
-3. Choose which rows to scan in the next frame from the uncertainty of the previous one
+2. Choose which rows to scan in the next frame from the uncertainty of the previous one
    (challenge 1.3).
