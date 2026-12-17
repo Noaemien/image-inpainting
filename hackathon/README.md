@@ -7,9 +7,12 @@ Everything made during the hackathon lives in this folder, apart from the starte
 | Model | Doc | Test PSNR | SSIM | gradient corr. | uncertainty vs error | coverage 90 % |
 |---|---|---|---|---|---|---|
 | Probabilistic U-Net, 7.85 M | [UNET-7.85m.md](UNET-7.85m.md) | 35.06 dB | 0.868 | 0.642 | 0.419 | 0.923 |
-| **Conditional diffusion, 14.6 M** | [DIFFUSION-14.6m.md](DIFFUSION-14.6m.md) | **39.81 dB** | **0.940** | **0.734** | **0.607** | 0.852 |
+| Conditional diffusion, 14.6 M | [DIFFUSION-14.6m.md](DIFFUSION-14.6m.md) | 39.81 dB | 0.940 | 0.734 | **0.607** | 0.852 |
+| **Conditional diffusion, 14.6 M + augmentation** | [DIFFUSION-14.6m.md](DIFFUSION-14.6m.md#run-2-with-data-augmentation-best-so-far) | **40.37 dB** | **0.949** | **0.744** | 0.582 | **0.893** |
 
-Scores from `evaluate.py` on the 736 test images, missing pixels only.
+Scores from `evaluate.py` on the 736 test images, missing pixels only. The second diffusion run also
+changed the code (stabilised training), the length (200 epochs) and the sampling (16 draws, median),
+so its gain is not due to augmentation alone.
 
 ## Layout
 

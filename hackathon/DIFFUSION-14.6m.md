@@ -64,6 +64,59 @@ that row compares two calibration methods as well as two models.
 
 ---
 
+## Run 2: with data augmentation (best so far)
+
+Same model (14.6 M parameters), trained from scratch on the code with the "stabilize training" fix
+(standardisation by the measured pixels returned by the dataset) and **data augmentation on**
+(`--aug`: flips, ±10° rotation, zoom ×0.85–1.2, see [README](README.md#data-augmentation)).
+Mac Studio (MPS), about 36 s per epoch, run on 16–17 Dec 2026.
+
+```bash
+OUT=runs/diffusion_aug TRAIN_ARGS="--aug" PY=".venv/bin/python" nohup caffeinate -i bash hackathon/run_diffusion.sh > /dev/null 2>&1 &
+```
+
+| Setting | Run 1 | **Run 2** |
+|---|---|---|
+| code | before "stabilize training" | after "stabilize training" |
+| augmentation | no | **yes** |
+| epochs x random crops | 120 x 4000 | 200 x 4000 |
+| draws x DDIM steps per image | 8 x 25 | 16 x 25 |
+| reconstruction | mean of the draws | median of the draws |
+| std calibration | distance, fitted on val | distance, fitted on val |
+
+Test set (736 images), missing pixels only:
+
+| Metric | U-Net | Diffusion run 1 | **Diffusion run 2 (+ aug)** | Better |
+|---|---|---|---|---|
+| PSNR | 35.06 dB | 39.81 dB | **40.37 dB** | higher |
+| SSIM | 0.868 | 0.940 | **0.949** | higher (max 1) |
+| Pearson | 0.944 | 0.957 | **0.962** | higher (max 1) |
+| NRMSE | 0.025 | 0.018 | **0.0165** | lower |
+| gradient correlation | 0.642 | 0.734 | **0.744** | higher (max 1) |
+| distribution distance | 0.013 | 0.0065 | **0.0052** | lower |
+| spectrum error (whole image) | 0.129 | 0.105 | **0.101** | lower |
+| uncertainty vs error | 0.419 | **0.607** | 0.582 | higher (max 1) |
+| coverage 90 % | 0.923 | 0.852 | **0.893** | close to 0.90 |
+
+Whole image (reference): PSNR 46.57 dB, SSIM 0.984.
+
+**What it tells us**
+
+- **Best model so far on accuracy and realism**: +0.56 dB PSNR over run 1, and every structure,
+  texture and distribution metric improves a little.
+- **The uncertainty is now well calibrated**: coverage 0.852 → 0.893, almost the 0.90 target (16 draws
+  give a less noisy std than 8). It points slightly less well at where the errors are
+  (uncertainty vs error 0.607 → 0.582).
+- **The gain cannot be put on augmentation alone**: code, length and sampling changed too. A run with
+  the same settings without `--aug` (`OUT=runs/diffusion_noaug`) is needed for a fair comparison.
+- Scores by damage type: still to be extracted from `runs/diffusion_aug/pred_test/recon/evaluation.csv`.
+
+**Weights** (not in git, `runs/` is ignored): `runs/diffusion_aug/best.pt` (EMA weights with the lowest
+val MSE) and `runs/diffusion_aug/last.pt`, on the Mac Studio that ran it. Use them with
+`predict_diffusion.py --ckpt runs/diffusion_aug/best.pt --n-samples 16 --steps 25 --recon median`.
+
+---
+
 ## How it works
 
 | File | Role |
