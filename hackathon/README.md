@@ -24,10 +24,36 @@ so its gain is not due to augmentation alone.
 | `inpainting/augment.py` | data augmentation (`--aug` in both trainings), see below |
 | `inpainting/make_augmented_dataset.py` | writes an augmented copy of the train split to disk |
 | `run_diffusion.sh` | full unattended diffusion run: train → calibrate → predict test → evaluate |
+| `inpainting/sweep_lines.py` | how few scan lines are enough: quality against the share of rows scanned, see below |
 
 Run every command from the repository root, e.g.
 `uv run python -m hackathon.inpainting.train_diffusion --out runs/diffusion`.
 Outputs go to `runs/` (ignored by git).
+
+## How few scan lines are enough?
+
+`sweep_lines.py` keeps only 1 row in k of clean test images (k = 2, 3, 4, 6, 8, 12, 16), with
+several skipping patterns, reconstructs them with one or more trained models and scores the
+missing pixels with the official metrics. A linear interpolation between the kept rows is scored
+as a baseline. No training needed.
+
+```bash
+python -m hackathon.inpainting.sweep_lines --ckpt runs/diffusion_aug/best.pt --ckpt runs/unet_b32/best.pt \
+       --patterns regular,random,pixels --out runs/sweep_lines
+```
+
+| Pattern | What is scanned |
+|---|---|
+| `regular` | every k-th row (plain undersampled scan) |
+| `random` | the same number of rows, drawn at random |
+| `pixels` | the same share of pixels, drawn at random (sparse scan) |
+
+Outputs in `--out`: `results.csv` (one line per image, pattern, k and method; a stopped run resumes
+from it), `summary.csv` / `summary.md` (means, and the fewest rows that still reach
+`--target-psnr 35` / `--target-ssim 0.9`) and `sweep.png` (PSNR, SSIM, gradient correlation and
+coverage against the % of rows scanned). Defaults: 100 test images, 8 diffusion draws x 25 steps.
+The uncertainty uses the `calibration.json` next to each checkpoint, fitted on the normal val
+damage: the coverage curve shows whether it still holds with far fewer rows.
 
 ## Data augmentation
 
