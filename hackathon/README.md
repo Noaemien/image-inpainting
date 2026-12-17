@@ -55,6 +55,11 @@ coverage against the % of rows scanned). Defaults: 100 test images, 8 diffusion 
 The uncertainty uses the `calibration.json` next to each checkpoint, fitted on the normal val
 damage: the coverage curve shows whether it still holds with far fewer rows.
 
+**Result** ([SWEEP-LINES.md](SWEEP-LINES.md)): with 1 row in 8 scanned (a scan about 8 times faster),
+the diffusion model still reconstructs the missing pixels at 39.6 dB / SSIM 0.979 with a calibrated
+uncertainty. It beats linear interpolation down to 1 row in 8–12 (+1 dB on rows, +2–3 dB on sparse
+pixels), and evenly spaced rows beat random rows at every level.
+
 ## Data augmentation
 
 Off by default. `--aug` in `train.py` / `train_diffusion.py` (or `TRAIN_ARGS="--aug"` for
