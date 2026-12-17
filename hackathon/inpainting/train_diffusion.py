@@ -140,12 +140,17 @@ def main(argv=None):
         if "scheduler" in rckpt and not a.reset_scheduler and int(rckpt.get("total_steps", total_steps)) == total_steps:
             sched.load_state_dict(rckpt["scheduler"])
         else:
-            cur_lr = opt.param_groups[0]["lr"]
+            # Fresh schedule over the remaining steps, restarting from --lr. Starting from the optimizer's
+            # current lr instead would leave it stuck near zero: an old checkpoint without optimizer state
+            # leaves lr at the first warm-up value (lr / warmup), and a finished cosine ends at --lr-min.
+            # Without optimizer state the Adam moments are new, so warm up again first.
+            fresh_opt = "optimizer" not in rckpt
             for pg in opt.param_groups:
-                pg["initial_lr"] = cur_lr
-            sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=rem_steps, eta_min=min(a.lr_min, cur_lr)) \
-                if a.sched == "cosine" else torch.optim.lr_scheduler.ConstantLR(opt, factor=1.0, total_iters=0)
-            print(f"resume: built fresh {a.sched} scheduler over {rem_steps} remaining steps (lr {cur_lr:.2e} -> {min(a.lr_min, cur_lr):.2e})")
+                pg["lr"] = a.lr
+                pg["initial_lr"] = a.lr
+            sched = make_scheduler(opt, rem_steps, a.warmup if fresh_opt else 0)
+            print(f"resume: built fresh {a.sched} scheduler over {rem_steps} remaining steps "
+                  f"(lr {a.lr:.2e} -> {a.lr_min:.2e}{', with warm-up: no optimizer state' if fresh_opt else ''})")
         resumed = True
         print(f"resumed from {a.resume} at epoch {start_epoch - 1} (step {global_step}, best val_mse {best:.6f})")
 
