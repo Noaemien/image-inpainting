@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fill the Gaps: probabilistic inpainting of scanning-probe images</title>
+<style>
+  @page { size: A4; margin: 11mm 15mm 10mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; font-size: 9.6pt; line-height: 1.38; color: #191919; margin: 0; }
+  h1 { font-size: 15pt; margin: 0 0 2pt; letter-spacing: -0.01em; }
+  .sub { color: #666; margin: 0 0 8pt; font-size: 9pt; }
+  h2 { font-size: 10.8pt; margin: 10pt 0 3pt; padding-bottom: 2pt; border-bottom: 1px solid #e7e7e7; }
+  p { margin: 0 0 5pt; }
+  ul { margin: 0 0 5pt; padding-left: 14pt; }
+  li { margin: 0 0 2pt; }
+  table { border-collapse: collapse; width: 100%; margin: 3pt 0 6pt; font-size: 8.8pt; }
+  th, td { text-align: left; padding: 2.2pt 5pt; border-bottom: 1px solid #e7e7e7; }
+  th { color: #666; font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td { font-weight: 600; }
+  .fig { display: flex; gap: 8pt; margin: 4pt 0 2pt; align-items: flex-start; }
+  .fig img { display: block; width: 100%; }
+  figcaption { font-size: 8pt; color: #666; margin-top: 2pt; }
+  .note { font-size: 8.4pt; color: #666; }
+  .break { break-before: page; }
+  a { color: #1b64be; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<h1>Fill the Gaps: probabilistic inpainting of scanning-probe images</h1>
+<p class="sub">ML for Microscopy Hackathon, challenge 1.3 &middot; Team: <b>Noa Ette, Kevan Lam</b> &middot;
+Code: <a href="https://github.com/Noaemien/image-inpainting">github.com/Noaemien/image-inpainting</a> (folder <code>hackathon/</code>)</p>
+
+<h2>Problem and data</h2>
+<p>SPM/SICM scans lose pixels: torn regions, scans aborted before the end, skipped lines, dust, dropouts.
+We reconstruct the missing pixels <b>and</b> say how sure we are of each one, then ask how few lines a microscope
+really needs to scan. Data: 589 clean images (426 train, 71 val, 92 test, split by session so test cells were
+never seen). The test set is damaged in 8 ways with the starter kit's <code>scar.py</code> (736 images); all
+scores below come from the official <code>evaluate.py</code> on the missing pixels only.</p>
+
+<h2>Method</h2>
+<ul>
+  <li><b>Conditional diffusion model</b> (U-Net, 14.6 M parameters, v-prediction, cosine schedule, DDIM with 25 steps).
+  Input: the measured pixels and the mask; each image is standardised by the mean and spread of its measured pixels.
+  Trained on random damage drawn on the fly, with augmentation chosen for a raster scan (flips, &plusmn;10&deg; rotation,
+  mild zoom; no quarter turns, since images vary 1.9&times; more across lines than along them).</li>
+  <li><b>Uncertainty from samples:</b> 16 draws per image; the median is the reconstruction, the spread of the draws is the
+  uncertainty. The spread is then <b>calibrated on the validation set</b>, by distance to the nearest measured pixel.</li>
+  <li><b>Hybrid with a physics-like prior:</b> far inside large holes the network has little to go on, while a biharmonic fill
+  (smoothest surface through the border, no learning) is robust. We blend them by distance to the nearest measured pixel:
+  weight of the biharmonic fill rises from 0 at the border to 0.5 at 16 px. All settings are tuned on validation only.</li>
+</ul>
+
+<h2>Results on the 736 test images</h2>
+<table>
+  <tr><th>Method</th><th class="n">PSNR</th><th class="n">SSIM</th><th class="n">Gradient corr.</th><th class="n">Uncertainty vs error corr.</th><th class="n">90 % coverage</th></tr>
+  <tr><td>Linear interpolation (no learning)</td><td class="n">36.86</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+  <tr><td>Biharmonic fill (no learning)</td><td class="n">40.14</td><td class="n">0.952</td><td class="n">0.741</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+  <tr><td>Probabilistic U-Net, 7.85 M (mean + variance)</td><td class="n">35.06</td><td class="n">0.868</td><td class="n">0.642</td><td class="n">0.419</td><td class="n">0.923</td></tr>
+  <tr><td>Conditional diffusion, 14.6 M</td><td class="n">40.37</td><td class="n">0.949</td><td class="n">0.744</td><td class="n">0.582</td><td class="n">0.893</td></tr>
+  <tr class="best"><td>Hybrid: diffusion + biharmonic</td><td class="n">41.00</td><td class="n">0.962</td><td class="n">0.758</td><td class="n">0.564</td><td class="n">0.908</td></tr>
+</table>
+<ul>
+  <li><b>Accuracy:</b> the hybrid is best overall and best or within 0.06 dB of the best on 6 of 8 damage types; it gains most on
+  large holes over the network alone (+3.1 dB on aborted scans, +1.8 dB on torn). There the plain
+  biharmonic fill still stays slightly ahead (34.9 vs 34.5 dB on torn).</li>
+  <li><b>Calibration:</b> a 90 % interval contains 90.8 % of the true values; at every level from 50 % to 99 % the intervals are
+  honest or slightly cautious, never overconfident. The predicted uncertainty is high where the error is high (correlation 0.56).</li>
+  <li><b>Physical plausibility:</b> the diffusion model draws realistic texture (gradient correlation 0.76, spectrum and intensity
+  distribution close to the truth) instead of the blur of a mean-predicting network.</li>
+</ul>
+
+<div class="fig">
+  <figure style="margin:0; flex:1.35"><img src="../figures/psnr_by_damage.png" alt="PSNR by damage type and method"></figure>
+  <figure style="margin:0; flex:1"><img src="../figures/calibration.png" alt="Calibration curve"></figure>
+</div>
+<figcaption>Left: PSNR per damage type (92 test images each). Right: promised against observed coverage of the uncertainty.</figcaption>
+
+<div class="break"></div>
+
+<h2>How few lines are enough?</h2>
+<p>We keep only 1 row in k of clean test images and reconstruct the rest. With <b>1 row in 8</b>, i.e. a scan about
+<b>8 times faster</b>, the diffusion model still reaches <b>39.6 dB / SSIM 0.98</b> with calibrated uncertainty, and
+beats linear interpolation down to 1 row in 8&ndash;12. Evenly spaced rows beat randomly chosen rows at every level.</p>
+<table>
+  <tr><th>Rows kept</th><th class="n">1 in 2</th><th class="n">1 in 3</th><th class="n">1 in 4</th><th class="n">1 in 6</th><th class="n">1 in 8</th><th class="n">1 in 12</th><th class="n">1 in 16</th></tr>
+  <tr class="best"><td>Diffusion, regular rows</td><td class="n">42.64</td><td class="n">42.01</td><td class="n">41.32</td><td class="n">40.16</td><td class="n">39.62</td><td class="n">37.49</td><td class="n">35.47</td></tr>
+  <tr><td>Linear interpolation</td><td class="n">41.85</td><td class="n">40.96</td><td class="n">40.25</td><td class="n">39.31</td><td class="n">38.57</td><td class="n">37.19</td><td class="n">35.79</td></tr>
+</table>
+
+<h2>Which lines to scan in the next frame?</h2>
+<p>On time-lapse sessions we simulate a live microscope: each frame scans 1 row in 8 (or 16) and is rebuilt from its own rows
+plus the previous <i>reconstruction</i> (never the true previous image, which a microscope does not have). Policies tuned on
+validation, scored on the test session:</p>
+<table>
+  <tr><th>Row selection</th><th>Reconstruction</th><th class="n">1 in 8</th><th class="n">1 in 16</th></tr>
+  <tr><td>Same rows every frame</td><td>this frame only</td><td class="n">41.34</td><td class="n">37.71</td></tr>
+  <tr><td>Rows shifted by one each frame</td><td>this frame only</td><td class="n">42.62</td><td class="n">39.41</td></tr>
+  <tr><td>Rows shifted by one each frame</td><td>copy previous frame</td><td class="n">36.85</td><td class="n">34.50</td></tr>
+  <tr class="best"><td>Rows shifted by one each frame</td><td>previous frame where trusted</td><td class="n">42.55</td><td class="n">40.19</td></tr>
+  <tr><td>Rows where the uncertainty / change is largest</td><td>previous frame where trusted</td><td class="n">42.52</td><td class="n">39.55</td></tr>
+</table>
+<p><b>Answer:</b> shift evenly spaced rows by one line per frame, so every line is refreshed regularly (+1.3 to +1.7 dB over
+fixed rows). When rows are scarce (1 in 16), also reuse the previous frame, but only where a local trust map (checked against
+the rows just scanned) confirms it: +0.8 dB. Copying the previous frame blindly loses 2&ndash;6 dB because cells move. Steering rows to the most uncertain regions does not win on average but protects the worst
+frames (worst frame 39.3 vs 36.7 dB).</p>
+<p>We also trained a <b>temporal diffusion model</b> that takes the two previous frames as extra input. With the true previous frames
+it reaches 41.46 dB on the test set; we report this only as an upper bound, since a microscope only has its own previous
+reconstruction.</p>
+
+<figure style="margin:6pt 0 0"><img src="../figures/examples.png" alt="Examples: clean, damaged, reconstruction, uncertainty, error" style="display:block; width:62%; margin:0 auto"></figure>
+<figcaption style="text-align:center">Test images at the median score of their damage type: the predicted uncertainty (4th column) lights up where the true error (5th) is.</figcaption>
+
+<h2>Limits and next steps</h2>
+<p>No STEM data was available, so periodic (lattice) constraints were not tested. On the largest holes the learned model does
+not yet beat a smooth biharmonic fill: training with larger holes is the next step. The temporal model's uncertainty is
+overconfident (a 90 % interval holds 74 % of the values) and needs its own calibration.
+<span class="note">Every result has a script in <code>hackathon/inpainting/</code> and a write-up in <code>hackathon/*.md</code>.</span></p>
+
+</body>
+</html>
