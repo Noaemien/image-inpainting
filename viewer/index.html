@@ -185,6 +185,7 @@
     gap: 2px;
   }
   .seg.two { grid-template-columns: repeat(2, 1fr); }
+  .seg.four { grid-template-columns: repeat(4, 1fr); }
   .seg button {
     border: none;
     background: transparent;
@@ -482,10 +483,13 @@
           <select id="labelSelect"><option value="all">all</option></select>
         </label>
       </div>
+      <label class="check-row"><input id="seqOnlyChk" type="checkbox" /> Only sequence frames <span id="seqCountSpan" style="opacity:.7;"></span></label>
       <label>
         Image
         <div class="row">
+          <button id="prevFrameBtn" class="fixed" title="Previous frame in timelapse (same damage)" disabled>←</button>
           <select id="itemSelect" style="flex:1;"></select>
+          <button id="nextSeqFrameBtn" class="fixed" title="Next frame in timelapse (same damage)" disabled>→</button>
           <button id="randItemBtn" class="fixed" title="Random sample">🎲</button>
         </div>
       </label>
@@ -574,7 +578,8 @@
       <div class="card-title">5. Visualization</div>
       <label>
         Base image
-        <div class="seg" id="viewSeg">
+        <div class="seg four" id="viewSeg">
+          <button data-val="prev" id="viewPrevBtn" disabled title="Previous frame (t−1)">Prev</button>
           <button data-val="input" class="active">Input</button>
           <button data-val="recon">Recon</button>
           <button data-val="truth">Truth</button>
@@ -611,6 +616,7 @@
         <div class="hud-pills">
           <div class="pill" id="hudSamplePill">Sample <b id="hudSample">—</b></div>
           <div class="pill" id="hudDamagePill">Damage <b id="hudDamage">—</b></div>
+          <div class="pill" id="hudSeqPill" style="display:none;">Prev <b id="hudSeq">—</b></div>
           <div class="pill">PSNR <b id="hudPsnr">—</b></div>
           <div class="pill">SSIM <b id="hudSsim">—</b></div>
           <div class="pill">Grad <b id="hudGrad">—</b></div>
@@ -769,6 +775,7 @@ const state = {
   info: null,
   split: "val",
   labelFilter: "all",
+  seqOnly: false,
   items: [],
   itemIdx: 0,
   item: null,                    // {meta, H, W, vmax, displayLo, displayHi, maps:{scarred,clean,mask}}
@@ -1030,19 +1037,24 @@ function populateLabelSelect(counts) {
 }
 
 function visibleItems() {
-  if (state.labelFilter === "all") return state.items;
-  return state.items.filter((it) => it.label === state.labelFilter);
+  let items = state.items;
+  if (state.labelFilter !== "all") items = items.filter((it) => it.label === state.labelFilter);
+  if (state.seqOnly) items = items.filter((it) => (it.prev_count || 0) > 0);
+  return items;
 }
 
 function populateItemSelect() {
   const sel = $("itemSelect");
   sel.innerHTML = "";
   const items = visibleItems();
+  const nSeqTotal = state.items.filter((it) => (it.prev_count || 0) > 0).length;
+  $("seqCountSpan").textContent = nSeqTotal ? `(${nSeqTotal} with t−1)` : "(none)";
   for (const it of items) {
     const opt = document.createElement("option");
     opt.value = String(it.idx);
     const cov = it.coverage ? ` · ${(it.coverage * 100).toFixed(0)}%` : "";
-    opt.textContent = `#${it.idx} · ${it.stem}${cov}`;
+    const tag = (it.prev_count || 0) > 0 ? " [SEQ]" : "";
+    opt.textContent = `#${it.idx}${tag} · ${it.stem}${cov}`;
     sel.appendChild(opt);
   }
   if (state.item && items.some((it) => it.idx === state.item.meta.idx)) {
@@ -1108,13 +1120,17 @@ async function loadItem(idx) {
   const scarred = decodeMap(data.maps.scarred);
   const clean = decodeMap(data.maps.clean);
   const mask = decodeMap(data.maps.mask);
+  const prev1 = data.maps.prev1 ? decodeMap(data.maps.prev1) : null;
   const H = mask.shape[0], W = mask.shape[1];
   const [displayLo, displayHi] = computeDisplayRange(clean);
   state.item = {
     meta: data.meta, H, W, vmax: data.vmax,
     displayLo, displayHi,
-    maps: { scarred, clean, mask },
+    maps: { scarred, clean, mask, prev1 },
   };
+  $("viewPrevBtn").disabled = !prev1;
+  $("prevFrameBtn").disabled = data.meta.seq_prev_idx == null;
+  $("nextSeqFrameBtn").disabled = data.meta.seq_next_idx == null;
   state.itemIdx = idx;
   state.result = null;
   state.draws = [];
@@ -1147,9 +1163,29 @@ function showItemMeta() {
   const m = it.meta;
   let specs = m.specs || "";
   if (specs.length > 240) specs = specs.slice(0, 240) + "…";
+  let seqLine = "";
+  const isSeqModel = state.modelInfo && state.modelInfo.kind === "diffusion_seq";
+  const pc = m.prev_count || 0;
+  const posTxt = (m.seq_pos && m.seq_len) ? ` · frame ${m.seq_pos}/${m.seq_len}` : "";
+  if (pc > 0) {
+    const cls = isSeqModel ? "ok" : "warn";
+    const note = isSeqModel ? `Using ${pc} prev frame${pc > 1 ? "s" : ""}` : `Has ${pc} prev frame${pc > 1 ? "s" : ""} (load seq model to use)`;
+    seqLine = `<div class="${cls}">${note}${posTxt} · t−1: ${escapeHtml((m.prev_names || [])[0] || "")}</div>`;
+  } else if (isSeqModel) {
+    seqLine = `<div class="warn">No previous frame${posTxt} — running single-frame</div>`;
+  }
+  const pill = $("hudSeqPill");
+  if (pc > 0 || isSeqModel) {
+    pill.style.display = "";
+    $("hudSeq").textContent = pc === 2 ? "t−1, t−2" : (pc === 1 ? "t−1" : "none");
+    $("hudSeq").style.color = (pc > 0 && isSeqModel) ? "var(--ok)" : (pc === 0 ? "var(--warn)" : "");
+  } else {
+    pill.style.display = "none";
+  }
   $("itemMeta").innerHTML =
     `<div><span class="hi">${escapeHtml(m.stem)}</span></div>` +
     `<div>label <span class="hi">${escapeHtml(m.label)}</span> · coverage <span class="hi">${(m.coverage * 100).toFixed(1)}%</span> · ${it.W}×${it.H} · ${escapeHtml(m.dtype)}</div>` +
+    seqLine +
     (specs ? `<div style="opacity:.85;">${escapeHtml(specs)}</div>` : "");
 }
 
@@ -1175,6 +1211,7 @@ function updateModelControls() {
   const info = state.modelInfo;
   $("diffOpts").style.display = (info && (info.kind === "diffusion" || info.kind === "diffusion_seq")) ? "flex" : "none";
   $("unetNote").style.display = (info && info.kind === "unet") ? "block" : "none";
+  showItemMeta();
   syncRunButtons();
 }
 
@@ -1842,6 +1879,7 @@ function baseMapForView() {
   const item = state.item;
   if (!item) return null;
   const res = activeResult();
+  if (state.view === "prev" && item.maps.prev1) return item.maps.prev1;
   if (state.view === "truth") return item.maps.clean;
   if (state.view === "recon" && res && res.maps && res.maps.recon) return res.maps.recon;
   return item.maps.scarred;
@@ -2288,6 +2326,22 @@ function bindEvents() {
     state.labelFilter = "all";
     state.item = null;
     await refreshItems(true);
+  });
+  $("seqOnlyChk").addEventListener("change", async () => {
+    stopIfRunning();
+    stopPlayback();
+    state.seqOnly = $("seqOnlyChk").checked;
+    populateItemSelect();
+    const items = visibleItems();
+    if (items.length && (!state.item || !items.some((it) => it.idx === state.item.meta.idx))) {
+      await loadItem(items[0].idx);
+    }
+  });
+  $("prevFrameBtn").addEventListener("click", () => {
+    if (state.item && state.item.meta.seq_prev_idx != null) loadItem(state.item.meta.seq_prev_idx);
+  });
+  $("nextSeqFrameBtn").addEventListener("click", () => {
+    if (state.item && state.item.meta.seq_next_idx != null) loadItem(state.item.meta.seq_next_idx);
   });
   $("labelSelect").addEventListener("change", async () => {
     stopIfRunning();

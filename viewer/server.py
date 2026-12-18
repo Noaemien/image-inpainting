@@ -68,6 +68,7 @@ PREDICTION_ROOTS = [ROOT / "runs", ROOT / "outputs" / "runs", ROOT / "outputs"]
 
 _rows_cache = {}
 _prev_map_cache = {}
+_seq_nav_cache = {}
 
 
 def get_prev_paths(split):
@@ -82,6 +83,21 @@ def get_prev_paths(split):
                 mp[p_cur] = (p1, p2)
         _prev_map_cache[split] = mp
     return _prev_map_cache[split]
+
+
+def get_seq_neighbors(split):
+    """Map resolved clean_path -> (prev_clean_str, next_clean_str, pos_in_run, run_len)."""
+    if split not in _seq_nav_cache:
+        nav = {}
+        for _, items in load_sequences(split, min_len=2):
+            L = len(items)
+            for i, (_, p) in enumerate(items):
+                cur = str(p.resolve())
+                pv = str(items[i - 1][1].resolve()) if i > 0 else None
+                nx = str(items[i + 1][1].resolve()) if i + 1 < L else None
+                nav[cur] = (pv, nx, i + 1, L)
+        _seq_nav_cache[split] = nav
+    return _seq_nav_cache[split]
 
 
 # ----------------------------------------------------------------------------
@@ -127,13 +143,27 @@ def row_meta(r):
 
 def split_catalog(split):
     rows = get_rows(split)
+    prev_map = get_prev_paths(split)
+    nav = get_seq_neighbors(split)
+    # (clean_path_str, label) -> idx for stepping to prev/next frame with same damage label
+    lookup = {(str(Path(r["clean_path"]).resolve()), r.get("label", "")): r["idx"] for r in rows}
     counts = {}
+    n_seq = 0
     for r in rows:
         lab = r.get("label", "") or "?"
         counts[lab] = counts.get(lab, 0) + 1
     items = []
     for r in rows:
         m = row_meta(r)
+        key = str(Path(r["clean_path"]).resolve())
+        pair = prev_map.get(key)
+        prev_count = 0 if pair is None else (2 if pair[1] is not None else 1)
+        if prev_count > 0:
+            n_seq += 1
+        nb = nav.get(key)
+        lab = r.get("label", "")
+        seq_prev_idx = lookup.get((nb[0], lab)) if (nb and nb[0]) else None
+        seq_next_idx = lookup.get((nb[1], lab)) if (nb and nb[1]) else None
         items.append({
             "idx": m["idx"],
             "stem": m["stem"],
@@ -141,8 +171,11 @@ def split_catalog(split):
             "coverage": m["coverage"],
             "shape": m["shape"],
             "dtype": m["dtype"],
+            "prev_count": prev_count,
+            "seq_prev_idx": seq_prev_idx,
+            "seq_next_idx": seq_next_idx,
         })
-    return {"items": items, "counts": counts, "n": len(items)}
+    return {"items": items, "counts": counts, "n": len(items), "n_seq": n_seq}
 
 
 def discover_checkpoints():
@@ -436,7 +469,35 @@ def item_payload(row):
         "clean": encode_map(gt_g, lo=0.0, hi=float(vmax)),
         "mask": encode_map(missing.astype(np.float64), lo=0.0, hi=1.0),
     }
-    return {"meta": row_meta(row), "maps": maps, "vmax": float(vmax)}
+    meta = row_meta(row)
+    split = row["split"]
+    key = str(Path(row["clean_path"]).resolve())
+    pair = get_prev_paths(split).get(key)
+    nb = get_seq_neighbors(split).get(key)
+    rows = get_rows(split)
+    lab = row.get("label", "")
+    lookup = {(str(Path(r["clean_path"]).resolve()), r.get("label", "")): r["idx"] for r in rows}
+    if pair is not None:
+        p1_raw = read_image(pair[0])
+        p1_g = _gray2d(p1_raw).astype(np.float64)
+        p1_vmax = dtype_max(p1_raw)
+        maps["prev1"] = encode_map(p1_g, lo=0.0, hi=float(p1_vmax))
+        meta["prev_count"] = 2 if pair[1] is not None else 1
+        meta["prev_names"] = [pair[0].name] + ([pair[1].name] if pair[1] is not None else [])
+    else:
+        meta["prev_count"] = 0
+        meta["prev_names"] = []
+    if nb is not None:
+        meta["seq_pos"] = nb[2]
+        meta["seq_len"] = nb[3]
+        meta["seq_prev_idx"] = lookup.get((nb[0], lab)) if nb[0] else None
+        meta["seq_next_idx"] = lookup.get((nb[1], lab)) if nb[1] else None
+    else:
+        meta["seq_pos"] = None
+        meta["seq_len"] = None
+        meta["seq_prev_idx"] = None
+        meta["seq_next_idx"] = None
+    return {"meta": meta, "maps": maps, "vmax": float(vmax)}
 
 
 # ----------------------------------------------------------------------------
