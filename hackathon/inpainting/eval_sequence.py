@@ -25,6 +25,7 @@ import torch
 from .data import ROOT, denormalise, normalise, read_image
 from .diffusion import DiffUNet, predict as single_predict
 from .model import pick_device
+from .rows import enforce_max_gap, longest_gap, max_gap_rows
 from .sequence import align_prev, load_sequences, temporal_predict
 
 sys.path.insert(0, str(ROOT))
@@ -55,6 +56,19 @@ def _fill_to_budget(kept: np.ndarray, n_keep: int, rng: np.random.Generator) -> 
     return kept
 
 
+def _adaptive_score(last_std, prev1, prev2, age, weights) -> np.ndarray:
+    """Per-row priority for seq_adaptive: uncertainty + motion + age (higher = scan first)."""
+    H = len(age)
+    w_u, w_m, w_a = weights
+    u_row = _norm01(last_std.mean(axis=1))
+    if prev2 is not None:
+        m_row = _norm01(np.abs(prev1 - prev2).mean(axis=1))
+    else:
+        m_row = np.zeros(H, dtype=np.float32)
+    a_row = _norm01(age.astype(np.float32))
+    return w_u * u_row + w_m * m_row + w_a * a_row
+
+
 def choose_rows(
     H: int,
     n_keep: int,
@@ -68,8 +82,43 @@ def choose_rows(
     age: np.ndarray,
     weights: tuple[float, float, float],
     backbone_frac: float = 0.5,
+    max_gap: int = 0,
 ) -> np.ndarray:
-    """Return boolean array of shape (H,) with True = scan this row (exact budget n_keep)."""
+    """Return boolean array of shape (H,) with True = scan this row.
+
+    The budget is exactly n_keep, unless `max_gap` > 0 (longest run of unscanned rows) cannot be
+    met with n_keep rows: then extra rows are scanned.
+    """
+    kept = _choose_rows_budget(H, n_keep, t, k, strategy, rng, last_std, prev1, prev2, age,
+                               weights, backbone_frac)
+    if max_gap <= 0:
+        return kept
+    if strategy == "seq_adaptive" and t > 1:
+        priority = _adaptive_score(last_std, prev1, prev2, age, weights)
+    elif strategy == "seq_random":
+        priority = rng.random(H)
+    else:
+        priority = None
+    locked = np.zeros(H, dtype=bool)
+    locked[[0, H - 1]] = True
+    return enforce_max_gap(kept, max_gap, priority, locked)
+
+
+def _choose_rows_budget(
+    H: int,
+    n_keep: int,
+    t: int,
+    k: int,
+    strategy: str,
+    rng: np.random.Generator,
+    last_std: np.ndarray,
+    prev1: np.ndarray,
+    prev2: np.ndarray | None,
+    age: np.ndarray,
+    weights: tuple[float, float, float],
+    backbone_frac: float = 0.5,
+) -> np.ndarray:
+    """Boolean (H,) mask with exactly n_keep rows scanned, before any gap constraint."""
     n_keep = max(2, min(n_keep, H))
     kept = np.zeros(H, dtype=bool)
     kept[0] = True
@@ -97,14 +146,7 @@ def choose_rows(
         # 2) Spend the rest of the budget on the highest-priority (uncertainty + motion + age) rows
         rem = n_keep - int(kept.sum())
         if rem > 0:
-            w_u, w_m, w_a = weights
-            u_row = _norm01(last_std.mean(axis=1))
-            if prev2 is not None:
-                m_row = _norm01(np.abs(prev1 - prev2).mean(axis=1))
-            else:
-                m_row = np.zeros(H, dtype=np.float32)
-            a_row = _norm01(age.astype(np.float32))
-            score = w_u * u_row + w_m * m_row + w_a * a_row
+            score = _adaptive_score(last_std, prev1, prev2, age, weights)
             score[kept] = -1e9
             top = np.argsort(-(score + 1e-6 * np.sin(np.arange(H) * 1.7 + t)))[:rem]
             kept[top] = True
@@ -193,6 +235,9 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--weights", type=float, nargs=3, default=[0.45, 0.35, 0.20],
                     metavar=("W_UNC", "W_MOT", "W_AGE"))
+    ap.add_argument("--max-gap", type=float, default=0.125,
+                    help="longest run of unscanned rows, as a fraction of the frame height "
+                         "(0.125 = H/8, 0.0625 = H/16, 0 = off); extra rows are scanned if the budget is too small")
     ap.add_argument("--out", default="runs/eval_sequence")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=0)
@@ -204,6 +249,7 @@ def main(argv=None):
     ks = [int(x) for x in a.keep.split(",")]
     runs = load_sequences(a.split, min_len=a.min_len)
     print(f"loaded {len(runs)} contiguous runs (min_len={a.min_len}) from {a.split} on {device}")
+    print(f"max unscanned gap: {a.max_gap} of the frame height" + (" (off)" if a.max_gap <= 0 else ""))
 
     # Preload raw & normalized frames
     loaded = []
@@ -228,6 +274,7 @@ def main(argv=None):
                 _, raw0, img0, _ = frames[0]
                 H, W = img0.shape
                 n_keep = max(1, round(H / k))
+                gap = max_gap_rows(a.max_gap, H)
                 prev1 = img0.copy()
                 prev2 = None
                 age = np.zeros(H, dtype=np.int32)
@@ -236,7 +283,8 @@ def main(argv=None):
                 for t in range(1, len(frames)):
                     fidx, raw_t, gt, vmax = frames[t]
                     _, _, gt_prev, _ = frames[t - 1]
-                    kept = choose_rows(H, n_keep, t, k, strat, rng, last_std, prev1, prev2, age, tuple(a.weights))
+                    kept = choose_rows(H, n_keep, t, k, strat, rng, last_std, prev1, prev2, age, tuple(a.weights),
+                                       max_gap=gap)
                     valid = np.repeat(kept[:, None], W, axis=1).astype(np.float32)
                     miss = valid < 0.5
 
@@ -277,6 +325,8 @@ def main(argv=None):
                     rows.append({
                         "run_id": r_id, "session": sess, "frame_idx": fidx, "t": t, "k": k,
                         "strategy": strat, "scanned_pct": round(100.0 * float(kept.mean()), 2),
+                        "rows_scanned": int(kept.sum()), "budget_rows": n_keep, "max_gap_rows": gap,
+                        "longest_gap": longest_gap(kept),
                         "psnr_miss": psnr_m, "psnr_moving": psnr_mov,
                         "ssim_miss": float(om.get("SSIM", float("nan"))),
                         "mae_miss": mae_m,
@@ -298,13 +348,16 @@ def main(argv=None):
 
     import pandas as pd
     df = pd.DataFrame(rows)
-    summ = df.groupby(["k", "strategy"], sort=False)[["psnr_miss", "psnr_moving", "ssim_miss", "mae_miss"]].mean().round(4)
+    summ = df.groupby(["k", "strategy"], sort=False)[["psnr_miss", "psnr_moving", "ssim_miss", "mae_miss",
+                                                      "rows_scanned", "longest_gap"]].mean().round(4)
     summ.to_csv(out / "summary.csv")
     try:
         table_txt = summ.to_markdown()
     except Exception:
         table_txt = "```\n" + summ.to_string() + "\n```"
-    md = ["# Closed-loop next-frame line-skipping results\n", table_txt, "\n"]
+    md = ["# Closed-loop next-frame line-skipping results\n",
+          f"Max unscanned gap: {a.max_gap} of the frame height" + (" (off)" if a.max_gap <= 0 else "") + "\n",
+          table_txt, "\n"]
     (out / "summary.md").write_text("\n".join(md))
     print("\n" + summ.to_string())
     plot_results(rows, out / "rollout.png", ks)

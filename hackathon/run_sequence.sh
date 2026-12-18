@@ -36,6 +36,7 @@ RECON=${RECON:-median}
 CAL_MODE=${CAL_MODE:-distance}
 SKIP_TRAIN=${SKIP_TRAIN:-0}
 SKIP_ROLLOUT=${SKIP_ROLLOUT:-0}
+MAX_GAP=${MAX_GAP:-0.125}   # longest unscanned run in the rollout, fraction of H (0 = off)
 
 mkdir -p "$OUT"
 exec < /dev/null
@@ -76,7 +77,7 @@ else
     echo "=== 5/5 closed-loop rollout  ($(date))"
     $PY -m hackathon.inpainting.eval_sequence \
         --seq-ckpt "$OUT/best.pt" --single-ckpt "$INIT" \
-        --keep 4,8,16 --n-samples 8 --steps 20 --out "$EVAL_OUT"
+        --keep 4,8,16 --n-samples 8 --steps 20 --max-gap "$MAX_GAP" --out "$EVAL_OUT"
 fi
 
 echo "=== done  ($(date))"
