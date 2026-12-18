@@ -34,6 +34,15 @@ Script: [`inpainting/next_frame.py`](inpainting/next_frame.py) (CPU, a few minut
 
 `guided` settings (backbone share 0.75, age weight 1) were chosen on the val session only.
 
+**Max unscanned gap** (`--max-gap`, inference only, default 0.125 = H/8 = 25 rows): after any selection,
+no run of unscanned rows may be longer than this fraction of the frame height, so no large block is left
+to be predicted blind. The rows are moved, with the budget unchanged, keeping as many of the chosen rows
+as possible (then the highest scored ones). If the budget is too small to meet the gap (e.g. 1 in 16 = 12
+rows with H/16 = 12 rows needs ~15), the fewest extra rows needed are scanned and `rows_scanned` shows it.
+`--max-gap 0` turns it off. The same option is in `eval_sequence.py` (closed-loop diffusion rollout,
+`MAX_GAP` in `run_sequence.sh`) and in the viewer's Scan Planner ("Max skipped run"). The results below
+were computed before this option existed.
+
 ![PSNR per frame on the test session](next_frame.png)
 
 ## Results (mean PSNR on the rows not scanned, dB)

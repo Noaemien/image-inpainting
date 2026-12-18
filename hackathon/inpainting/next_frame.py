@@ -36,6 +36,7 @@ from pathlib import Path
 import numpy as np
 
 from .data import ROOT, normalise, read_image
+from .rows import enforce_max_gap, max_gap_rows
 
 sys.path.insert(0, str(ROOT))
 import evaluate as official_eval  # noqa: E402
@@ -142,16 +143,27 @@ def regular_rows(H, n, offset):
     return np.unique(pos.astype(int))
 
 
-def select_rows(t, H, k, strategy, frame=None, prior=None, age=None, backbone=0.5, age_weight=1.0):
-    """Boolean (H,) mask of the rows to scan in frame t. `frame` is only read on the backbone rows."""
+def select_rows(t, H, k, strategy, frame=None, prior=None, age=None, backbone=0.5, age_weight=1.0, max_gap=0):
+    """Boolean (H,) mask of the rows to scan in frame t. `frame` is only read on the backbone rows.
+
+    `max_gap` > 0 caps the longest run of unscanned rows; rows beyond the budget are scanned if needed.
+    """
+    scanned, score = _select_rows_budget(t, H, k, strategy, frame, prior, age, backbone, age_weight)
+    if max_gap > 0:
+        scanned = enforce_max_gap(scanned, max_gap, score)
+    return scanned
+
+
+def _select_rows_budget(t, H, k, strategy, frame, prior, age, backbone, age_weight):
+    """(scanned, priority) with exactly the budget scanned; priority is None except for guided."""
     budget = max(1, round(H / k))
     scanned = np.zeros(H, bool)
     if strategy == "fixed":
         scanned[regular_rows(H, budget, 0)] = True
-        return scanned
+        return scanned, None
     if strategy == "shifted" or prior is None:
         scanned[regular_rows(H, budget, t % k)] = True
-        return scanned
+        return scanned, None
 
     # guided: 1) backbone, 2) measure the change since the previous reconstruction on it
     n_back = max(2, round(budget * backbone))
@@ -171,22 +183,23 @@ def select_rows(t, H, k, strategy, frame=None, prior=None, age=None, backbone=0.
         if scanned.sum() >= budget:
             break
         scanned[r] = True
-    return scanned
+    return scanned, score
 
 
 # ----------------------------------------------------------------------------
 # simulation
 # ----------------------------------------------------------------------------
 
-def simulate(frames, k, strategy, recon, backbone=0.5, age_weight=1.0, metrics=True, sigma=15):
+def simulate(frames, k, strategy, recon, backbone=0.5, age_weight=1.0, metrics=True, sigma=15, max_gap=0.0):
     """Scan a whole session. Returns one dict per frame (from the second one)."""
     H = frames[0].shape[0]
     prior = frames[0].copy()                                                # first frame scanned in full
     age = np.zeros(H)
+    gap = max_gap_rows(max_gap, H)
     out = []
     for t in range(1, len(frames)):
         gt = frames[t]
-        rows = select_rows(t, H, k, strategy, gt, prior, age, backbone, age_weight)
+        rows = select_rows(t, H, k, strategy, gt, prior, age, backbone, age_weight, gap)
         rec, used_prior = reconstruct(gt, rows, prior, recon, sigma=sigma)
         rec = np.clip(rec, 0, 1)
         rec[rows] = gt[rows]
@@ -215,6 +228,9 @@ def main(argv=None):
     ap.add_argument("--keep", default="8,16", help="scan 1 row in k, for each k")
     ap.add_argument("--backbone", type=float, default=0.5, help="guided: share of the budget on the regular backbone")
     ap.add_argument("--age-weight", type=float, default=1.0, help="guided: weight of the time since a row was scanned")
+    ap.add_argument("--max-gap", type=float, default=0.125,
+                    help="longest run of unscanned rows, as a fraction of the frame height "
+                         "(0.125 = H/8, 0.0625 = H/16, 0 = off); extra rows are scanned if the budget is too small")
     ap.add_argument("--tune", action="store_true", help="grid-search --backbone and --age-weight on this session")
     ap.add_argument("--out", default="runs/next_frame")
     a = ap.parse_args(argv)
@@ -228,11 +244,11 @@ def main(argv=None):
         for k in ks:
             res = []
             for bb, aw in itertools.product([0.25, 0.5, 0.75], [0.0, 0.5, 1.0, 2.0, 4.0]):
-                p = mean(simulate(frames, k, "guided", "temporal", bb, aw, metrics=False), "PSNR")
+                p = mean(simulate(frames, k, "guided", "temporal", bb, aw, metrics=False, max_gap=a.max_gap), "PSNR")
                 res.append((p, bb, aw))
                 print(f"  1 in {k:<2d} backbone {bb:.2f}  age weight {aw:.1f}:  {p:.2f} dB", flush=True)
             p, bb, aw = max(res)
-            ref = mean(simulate(frames, k, "shifted", "temporal", metrics=False), "PSNR")
+            ref = mean(simulate(frames, k, "shifted", "temporal", metrics=False, max_gap=a.max_gap), "PSNR")
             print(f"  -> 1 in {k}: best backbone {bb}, age weight {aw} ({p:.2f} dB; shifted + temporal {ref:.2f} dB)")
         return
 
@@ -241,7 +257,7 @@ def main(argv=None):
     all_rows, summary = [], []
     for k in ks:
         for strategy, recon in itertools.product(SELECTIONS, RECONS):
-            rs = simulate(frames, k, strategy, recon, a.backbone, a.age_weight)
+            rs = simulate(frames, k, strategy, recon, a.backbone, a.age_weight, max_gap=a.max_gap)
             for r in rs:
                 r.update({"session": a.session, "frame": names[r["t"]], "k": k, "selection": strategy, "recon": recon})
             all_rows += rs
@@ -261,7 +277,7 @@ def main(argv=None):
         w.writeheader()
         w.writerows(all_rows)
     lines = [f"Session `{a.session}`, {len(frames)} frames, first one scanned in full; guided: backbone "
-             f"{a.backbone}, age weight {a.age_weight}. Means over frames 2..{len(frames)} on the rows not scanned.", "",
+             f"{a.backbone}, age weight {a.age_weight}; max unscanned gap {a.max_gap} of the height. Means over frames 2..{len(frames)} on the rows not scanned.", "",
              "| rows scanned | selection | reconstruction | PSNR (dB) | SSIM | gradient corr. | worst frame PSNR | previous frame used |",
              "|---|---|---|---|---|---|---|---|"]
     for s in summary:
