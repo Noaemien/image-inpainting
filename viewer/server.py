@@ -51,6 +51,7 @@ from hackathon.inpainting.data import (  # noqa: E402
 from hackathon.inpainting.diffusion import DiffUNet, sample as diffusion_sample  # noqa: E402
 from hackathon.inpainting.sequence import load_sequences, temporal_sample  # noqa: E402
 from hackathon.inpainting.model import ProbUNet, pick_device, predict as unet_predict  # noqa: E402
+from hackathon.inpainting.rows import enforce_max_gap, longest_gap, max_gap_rows  # noqa: E402
 from hackathon.inpainting.predict import (  # noqa: E402
     DIST_LABELS,
     _bin_index,
@@ -733,8 +734,12 @@ def stream_infer(manager, split, idx, source, params, run=None):
     yield {"type": "done", "result": result}
 
 
-def plan_skip_lines(std, missing, direction, budget, strategy, seed):
-    """Rank scan lines by mean uncertainty on currently missing pixels and pick skipped ones."""
+def plan_skip_lines(std, missing, direction, budget, strategy, seed, max_gap=0.0):
+    """Rank scan lines by mean uncertainty on currently missing pixels and pick skipped ones.
+
+    `max_gap` (fraction of the line count, 0 = off) caps the longest run of skipped lines; fewer
+    lines than the budget are skipped if the budget cannot meet it.
+    """
     std = np.asarray(std, dtype=np.float64)
     missing = np.asarray(missing, dtype=bool)
     if direction not in ("rows", "cols"):
@@ -751,14 +756,24 @@ def plan_skip_lines(std, missing, direction, budget, strategy, seed):
     candidates = np.where(cnt > 0)[0]
     k = int(round(max(0.0, min(float(budget), 1.0)) * n_lines))
     k = max(0, min(k, int(candidates.size)))
+    rng = np.random.default_rng(int(seed))
     if k == 0:
         chosen = np.array([], dtype=int)
     elif strategy == "random":
-        rng = np.random.default_rng(int(seed))
         chosen = rng.choice(candidates, size=k, replace=False)
     else:
         order = candidates[np.argsort(scores[candidates], kind="stable")]
         chosen = order[:k]
+    gap = max_gap_rows(float(max_gap), n_lines)
+    if gap > 0 and chosen.size:
+        known = np.ones(n_lines, dtype=bool)
+        known[chosen] = False
+        if strategy == "random":
+            priority = rng.random(n_lines)
+        else:
+            priority = np.where(np.isfinite(scores), scores, 0.0)       # higher uncertainty = keep scanning
+        known = enforce_max_gap(known, gap, priority, locked=cnt == 0)
+        chosen = np.flatnonzero(~known)
     line_mask = np.zeros(missing.shape, dtype=bool)
     if direction == "cols":
         line_mask[:, chosen] = True
@@ -767,7 +782,7 @@ def plan_skip_lines(std, missing, direction, budget, strategy, seed):
     return line_mask, chosen, scores, int(n_lines), int(candidates.size)
 
 
-def stream_next_frame(manager, direction, budget, strategy, params, seed):
+def stream_next_frame(manager, direction, budget, strategy, params, seed, max_gap=0.0):
     """Simulate the next frame: mask the chosen lines on the clean image and re-run the model."""
     last = manager.last
     if last is None:
@@ -783,7 +798,7 @@ def stream_next_frame(manager, direction, budget, strategy, params, seed):
     if std is None:
         raise RuntimeError("No uncertainty map for the current result.")
     line_mask, chosen, scores, n_lines, n_candidates = plan_skip_lines(
-        std, missing, direction, budget, strategy, seed
+        std, missing, direction, budget, strategy, seed, max_gap
     )
     clean_raw = last["clean_raw"]
     clean_norm, vmax = normalise(clean_raw)
@@ -797,6 +812,9 @@ def stream_next_frame(manager, direction, budget, strategy, params, seed):
         "candidates": n_candidates,
         "skipped": int(chosen.size),
         "skipped_lines": [int(c) for c in chosen],
+        "max_gap": float(max_gap),
+        "max_gap_lines": max_gap_rows(float(max_gap), n_lines),
+        "longest_gap": longest_gap(~line_mask.any(axis=0 if direction == "cols" else 1)),
     }
     yield {"type": "start", "planner": info}
 
@@ -978,6 +996,10 @@ def make_handler(manager):
                     budget = 0.25
                 strategy = qs.get("strategy", ["uncertainty"])[0]
                 try:
+                    max_gap = float(qs.get("max_gap", ["0.125"])[0])
+                except ValueError:
+                    max_gap = 0.125
+                try:
                     seed = int(qs.get("seed", ["0"])[0])
                 except ValueError:
                     seed = 0
@@ -993,7 +1015,7 @@ def make_handler(manager):
                                     HTTPStatus.BAD_REQUEST)
                     return
                 self._stream_response(
-                    lambda: stream_next_frame(manager, direction, budget, strategy, params, seed)
+                    lambda: stream_next_frame(manager, direction, budget, strategy, params, seed, max_gap)
                 )
                 return
 
